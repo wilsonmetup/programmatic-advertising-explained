@@ -46,6 +46,10 @@ Serve solo Docker: Go, Node e PHP girano nei container.
 
 2. Le credenziali stanno in `lab/.env` (fuori da git): copia [`.env.example`](.env.example) e scegli password, chiave
    Laravel (`base64:` + 32 byte casuali) e utente della dashboard.
+   MySQL legge `MYSQL_PASSWORD` e `MYSQL_ROOT_PASSWORD` **solo alla prima creazione del volume**: se le cambi dopo,
+   dashboard ed exchange ricevono «Access denied» e nginx risponde 502. Ricomincia da zero con
+   `docker compose down -v`, oppure cambia la password anche dentro MySQL con `ALTER USER`.
+   Gli apici che racchiudono un valore (`'...'`) li toglie docker compose: non fanno parte della password.
 
 3. Avvia:
 
