@@ -1,1 +1,47 @@
-# programmatic-advertising-explained
+# Programmatic Advertising spiegato
+
+Una guida completa al **Programmatic Advertising**: l'ecosistema, le tecnologie, il **real-time bidding** e i concetti
+chiave. Con un **laboratorio** funzionante, in Go e Docker, in cui SSP, DSP, Ad Exchange, DMP e Trading Desk si parlano
+davvero e chiudono le aste in pochi millisecondi.
+
+## Indice
+
+1. [Che cos'è il Programmatic Advertising](docs/01-introduzione.md): definizione, i tre pilastri, storia, mercato italiano
+2. [L'ecosistema e gli attori](docs/02-ecosistema.md): Editore, Investitore, SSP, DSP, Ad Exchange, DMP, Trading Desk
+3. [Real-Time Bidding](docs/03-real-time-bidding.md): un'asta passo per passo, OpenRTB, primo e secondo prezzo, floor
+4. [Modalità di acquisto](docs/04-modalita-di-acquisto.md): open market, PMP, preferred deal, programmatic guaranteed, header bidding
+5. [Dati e targeting](docs/05-dati-e-targeting.md): first, second e third-party data, cookie, contestuale, consenso
+6. [KPI, viewability, brand safety e trasparenza](docs/06-kpi-viewability-trasparenza.md)
+7. [Mobile, formati e futuro](docs/07-mobile-formati-futuro.md)
+8. [Perché Go per le aste in tempo reale](docs/08-perche-go.md): il millisecondo, misurato
+9. [Glossario](docs/glossario.md)
+
+## In una figura
+
+```mermaid
+flowchart LR
+    U((Utente)) --> P[Editore] --> SSP --> ADX{{Ad Exchange}}
+    ADX <--> DSP1[DSP] & DSP2[DSP]
+    DMP[(DMP)] -.segmenti.-> DSP1 & DSP2
+    A[Investitore] --> TD[Trading Desk] --> DSP1 & DSP2
+```
+
+## Il laboratorio
+
+La cartella [`lab/`](lab/README.md) contiene una filiera programmatic in miniatura: un servizio Go per ogni attore,
+collegati con Docker Compose e un simulatore che genera traffico.
+
+```bash
+cd lab
+docker compose up -d --build
+docker compose --profile simulazione run --rm publisher
+```
+
+Vedrai le singole aste (chi vince, a che prezzo, in quanti millisecondi), il riepilogo dell'editore, le statistiche
+dell'exchange e il report del trading desk. Dettagli, esperimenti e API in [`lab/README.md`](lab/README.md).
+
+## Fonti
+
+- Osservatori Digital Innovation, Politecnico di Milano: [Programmatic Advertising: definizione](https://www.osservatori.net/blog/internet-media-advertising/programmatic-advertising-definizione/)
+- Inside Marketing: [Programmatic advertising, glossario](https://www.insidemarketing.it/glossario/definizione/programmatic-advertising/)
+- IAB Tech Lab: specifiche OpenRTB, ads.txt, sellers.json

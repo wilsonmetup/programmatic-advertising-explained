@@ -1,0 +1,48 @@
+# 8. Perché Go per le aste in tempo reale
+
+Nel RTB un'asta deve chiudersi entro `tmax`, di solito un centinaio di millisecondi, **compresa** la rete fra exchange e
+DSP. Il software dell'Ad Exchange e delle DSP ha quindi pochi millisecondi di "calcolo" a disposizione, per migliaia di
+richieste al secondo. Go è una scelta diffusa in questo tipo di sistemi, e non per caso.
+
+| Esigenza del RTB | Cosa offre Go |
+|---|---|
+| Inviare la bid request a **tutte le DSP in parallelo** | le **goroutine**: thread leggerissimi, se ne avviano migliaia per richiesta senza costi rilevanti |
+| **Tagliare** chi non risponde entro `tmax` | `context.WithTimeout`: una scadenza unica che si propaga a tutte le chiamate di rete |
+| Raccogliere le risposte man mano che arrivano | i **channel** e `select`, pensati proprio per "il primo che arriva, o la scadenza" |
+| Molte connessioni HTTP verso pochi partner | `net/http` con **connessioni riusate** (keep-alive): niente handshake TCP a ogni asta |
+| Latenza **stabile**, non solo media bassa | garbage collector a pause brevi e binari compilati, senza riscaldamento della JIT |
+| Deploy semplice su molti server | un **binario statico** unico: l'immagine Docker del laboratorio pesa pochi MB |
+
+Il cuore dell'asta del laboratorio, in [`lab/internal/auction/auction.go`](../lab/internal/auction/auction.go), è
+proprio questo schema:
+
+```go
+ctx, cancel := context.WithTimeout(parent, tmax)
+defer cancel()
+for _, b := range bidders {
+    go func(b Bidder) {            // una goroutine per DSP
+        c, err := b.Bid(ctx)       // la chiamata HTTP eredita la scadenza
+        ch <- answer{b.Seat(), c, err}
+    }(b)
+}
+// raccoglie dal channel finché tutti hanno risposto o scade tmax
+```
+
+## Il millisecondo misurato
+
+Nel laboratorio una delle tre DSP (`lenta`) risponde, di default, dopo 150 ms: oltre il `tmax` di 100 ms. Con lo
+stesso traffico (300 impression, 16 in parallelo, stesso seme casuale) sul nostro portatile:
+
+| Scenario | Latenza asta (mediana) | Impression vendute | eCPM per l'editore |
+|---|---|---|---|
+| DSP `lenta` a 150 ms (fuori tempo) | ~94 ms | 85% | 1,25 € |
+| DSP `lenta` a 5 ms (in tempo) | ~9 ms | 97% | 1,80 € |
+
+La DSP lenta **non vince mai un'asta**, anche se la sua campagna offre fino a 12 € CPM. L'exchange deve comunque
+aspettarla fino alla scadenza, e l'editore perde la sua concorrenza: meno impression vendute e prezzi più bassi. In
+un'asta al secondo prezzo, il prezzo lo fa proprio il secondo offerente. I numeri cambiano da macchina a macchina; la
+differenza fra i due scenari no. Riproducili con i comandi del [laboratorio](../lab/README.md#cosa-osservare).
+
+---
+
+Indietro: [7. Mobile, formati e futuro](07-mobile-formati-futuro.md) · [Indice](../README.md) · Avanti: [Glossario](glossario.md)

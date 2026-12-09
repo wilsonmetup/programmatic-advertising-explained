@@ -1,0 +1,187 @@
+// Ad Exchange: riceve l'impression dalla SSP, la mette all'asta fra le DSP in parallelo entro tmax e notifica il vincitore.
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/auction"
+	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/httpx"
+	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/openrtb"
+)
+
+type remoteDSP struct {
+	seat     string
+	endpoint string
+	req      *openrtb.BidRequest
+}
+
+func (r remoteDSP) Seat() string { return r.seat }
+
+func (r remoteDSP) Bid(ctx context.Context) ([]auction.Candidate, error) {
+	var resp openrtb.BidResponse
+	status, err := httpx.PostJSON(ctx, r.endpoint, r.req, &resp)
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusNoContent {
+		return nil, nil
+	}
+	var out []auction.Candidate
+	for _, sb := range resp.SeatBid {
+		for _, b := range sb.Bid {
+			out = append(out, auction.Candidate{
+				Seat: r.seat, ImpID: b.ImpID, Price: b.Price, AdM: b.AdM, NURL: b.NURL, CID: b.CID,
+			})
+		}
+	}
+	return out, nil
+}
+
+type metrics struct {
+	mu        sync.Mutex
+	auctions  int
+	sold      int
+	timeouts  map[string]int
+	wins      map[string]int
+	latencies []time.Duration
+}
+
+func (m *metrics) record(lat time.Duration, sold bool, winner string, late []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.auctions++
+	m.latencies = append(m.latencies, lat)
+	if sold {
+		m.sold++
+		m.wins[winner]++
+	}
+	for _, s := range late {
+		m.timeouts[s]++
+	}
+}
+
+func pct(sorted []time.Duration, p float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	i := int(float64(len(sorted)-1) * p)
+	return httpx.Ms(sorted[i])
+}
+
+func parseDSPs(spec string) map[string]string {
+	out := map[string]string{}
+	for _, part := range strings.Split(spec, ",") {
+		if seat, ep, ok := strings.Cut(strings.TrimSpace(part), "="); ok {
+			out[seat] = ep
+		}
+	}
+	return out
+}
+
+func main() {
+	dsps := parseDSPs(httpx.Env("DSP_ENDPOINTS", "alfa=http://localhost:8090/bid"))
+	auctionType := auction.Type(httpx.EnvInt("AUCTION_TYPE", 2))
+	maxTMax := httpx.EnvInt("MAX_TMAX_MS", 120)
+	m := &metrics{timeouts: map[string]int{}, wins: map[string]int{}}
+
+	seats := make([]string, 0, len(dsps))
+	for s := range dsps {
+		seats = append(seats, s)
+	}
+	sort.Strings(seats)
+	log.Printf("[ad-exchange] DSP collegate: %v, asta di tipo %d (1=primo prezzo, 2=secondo prezzo)", seats, auctionType)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /openrtb2/auction", func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		var req openrtb.BidRequest
+		if err := httpx.ReadJSON(r, &req); err != nil || len(req.Imp) == 0 {
+			http.Error(w, "bid request non valida", http.StatusBadRequest)
+			return
+		}
+		if req.TMax <= 0 || req.TMax > maxTMax {
+			req.TMax = maxTMax
+		}
+		req.AT = int(auctionType)
+		budget := time.Duration(req.TMax)*time.Millisecond - 10*time.Millisecond
+
+		bidders := make([]auction.Bidder, 0, len(seats))
+		for _, s := range seats {
+			bidders = append(bidders, remoteDSP{seat: s, endpoint: dsps[s], req: &req})
+		}
+		cands, stats := auction.Collect(r.Context(), bidders, budget)
+
+		resp := openrtb.BidResponse{ID: req.ID, Cur: "EUR"}
+		var winnerSeat string
+		anySold := false
+		for _, imp := range req.Imp {
+			var forImp []auction.Candidate
+			for _, c := range cands {
+				if c.ImpID == imp.ID {
+					forImp = append(forImp, c)
+				}
+			}
+			res := auction.Resolve(forImp, imp.BidFloor, auctionType)
+			if !res.Sold {
+				continue
+			}
+			anySold = true
+			winnerSeat = res.Winner.Seat
+			price := fmt.Sprintf("%.2f", res.ClearingPrice)
+			if res.Winner.NURL != "" {
+				go notifyWin(strings.ReplaceAll(res.Winner.NURL, openrtb.AuctionPriceMacro, price))
+			}
+			resp.SeatBid = append(resp.SeatBid, openrtb.SeatBid{Seat: res.Winner.Seat, Bid: []openrtb.Bid{{
+				ID: req.ID + "-" + imp.ID, ImpID: imp.ID, Price: res.ClearingPrice, CID: res.Winner.CID,
+				AdM: strings.ReplaceAll(res.Winner.AdM, openrtb.AuctionPriceMacro, price),
+			}}})
+			log.Printf("[ad-exchange] asta %s imp %s: %d offerte, %d sotto floor %.2f, vince %s (%s) paga %s CPM, DSP che hanno risposto %d/%d, in ritardo %v",
+				req.ID, imp.ID, res.Considered, res.Discarded, imp.BidFloor, res.Winner.Seat, res.Winner.CID, price,
+				stats.Answered, stats.Asked, stats.LateSeats)
+		}
+
+		lat := time.Since(start)
+		m.record(lat, anySold, winnerSeat, stats.LateSeats)
+		w.Header().Set("X-Auction-Ms", fmt.Sprintf("%.3f", httpx.Ms(lat)))
+		w.Header().Set("X-Auction-Timeouts", fmt.Sprintf("%d", stats.TimedOut))
+		if !anySold {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, resp)
+	})
+	mux.HandleFunc("GET /stats", func(w http.ResponseWriter, _ *http.Request) {
+		m.mu.Lock()
+		lats := append([]time.Duration(nil), m.latencies...)
+		out := map[string]any{
+			"aste": m.auctions, "vendute": m.sold, "vittorie_per_dsp": m.wins, "dsp_in_timeout": m.timeouts,
+		}
+		m.mu.Unlock()
+		sort.Slice(lats, func(i, j int) bool { return lats[i] < lats[j] })
+		out["latenza_ms"] = map[string]float64{"p50": pct(lats, .50), "p95": pct(lats, .95), "p99": pct(lats, .99), "max": pct(lats, 1)}
+		httpx.WriteJSON(w, http.StatusOK, out)
+	})
+	httpx.Serve("ad-exchange", httpx.Env("ADDR", ":8080"), mux)
+}
+
+func notifyWin(u string) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return
+	}
+	resp, err := httpx.Client.Do(req)
+	if err != nil {
+		log.Printf("[ad-exchange] win notice fallita: %v", err)
+		return
+	}
+	resp.Body.Close()
+}

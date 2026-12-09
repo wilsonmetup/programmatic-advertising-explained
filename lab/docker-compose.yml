@@ -1,0 +1,99 @@
+# Filiera del Programmatic Advertising: un container per attore, rete privata, solo SSP ed exchange esposti.
+x-app: &app
+  build: .
+  image: programmatic-lab:latest
+  restart: unless-stopped
+
+services:
+  dmp:
+    <<: *app
+    command: ["dmp"]
+    environment: { ADDR: ":8085" }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8085/healthz"], interval: 2s, retries: 15 }
+    ports: ["127.0.0.1:8085:8085"]
+
+  trading-desk:
+    <<: *app
+    command: ["tradingdesk"]
+    environment: { ADDR: ":8086" }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8086/healthz"], interval: 2s, retries: 15 }
+    ports: ["127.0.0.1:8086:8086"]
+
+  dsp-alfa:
+    <<: *app
+    command: ["dsp"]
+    environment:
+      DSP_NAME: alfa
+      ADDR: ":8090"
+      PUBLIC_URL: http://dsp-alfa:8090
+      DMP_URL: http://dmp:8085
+      TD_URL: http://trading-desk:8086
+      LATENCY_MS: "3"
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"], interval: 2s, retries: 15 }
+    depends_on: { dmp: { condition: service_healthy }, trading-desk: { condition: service_healthy } }
+
+  dsp-beta:
+    <<: *app
+    command: ["dsp"]
+    environment:
+      DSP_NAME: beta
+      ADDR: ":8090"
+      PUBLIC_URL: http://dsp-beta:8090
+      DMP_URL: http://dmp:8085
+      TD_URL: http://trading-desk:8086
+      LATENCY_MS: "8"
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"], interval: 2s, retries: 15 }
+    depends_on: { dmp: { condition: service_healthy }, trading-desk: { condition: service_healthy } }
+
+  dsp-lenta:
+    <<: *app
+    command: ["dsp"]
+    environment:
+      DSP_NAME: lenta
+      ADDR: ":8090"
+      PUBLIC_URL: http://dsp-lenta:8090
+      DMP_URL: http://dmp:8085
+      TD_URL: http://trading-desk:8086
+      LATENCY_MS: "${LENTA_LATENCY_MS:-150}"
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"], interval: 2s, retries: 15 }
+    depends_on: { dmp: { condition: service_healthy }, trading-desk: { condition: service_healthy } }
+
+  ad-exchange:
+    <<: *app
+    command: ["adexchange"]
+    environment:
+      ADDR: ":8080"
+      AUCTION_TYPE: "${AUCTION_TYPE:-2}"
+      MAX_TMAX_MS: "120"
+      DSP_ENDPOINTS: alfa=http://dsp-alfa:8090/bid,beta=http://dsp-beta:8090/bid,lenta=http://dsp-lenta:8090/bid
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"], interval: 2s, retries: 15 }
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      dsp-alfa: { condition: service_healthy }
+      dsp-beta: { condition: service_healthy }
+      dsp-lenta: { condition: service_healthy }
+
+  ssp:
+    <<: *app
+    command: ["ssp"]
+    environment:
+      ADDR: ":8081"
+      EXCHANGE_URL: http://ad-exchange:8080
+      TMAX_MS: "${TMAX_MS:-100}"
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/healthz"], interval: 2s, retries: 15 }
+    ports: ["127.0.0.1:8081:8081"]
+    depends_on: { ad-exchange: { condition: service_healthy } }
+
+  publisher:
+    <<: *app
+    command: ["publisher"]
+    restart: "no"
+    profiles: ["simulazione"]
+    healthcheck: { disable: true }
+    environment:
+      SSP_URL: http://ssp:8081
+      EXCHANGE_URL: http://ad-exchange:8080
+      TD_URL: http://trading-desk:8086
+      REQUESTS: "${REQUESTS:-300}"
+      CONCURRENCY: "${CONCURRENCY:-16}"
+    depends_on: { ssp: { condition: service_healthy } }
