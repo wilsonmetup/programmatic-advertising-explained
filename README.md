@@ -14,7 +14,10 @@ davvero e chiudono le aste in pochi millisecondi.
 6. [KPI, viewability, brand safety e trasparenza](docs/06-kpi-viewability-trasparenza.md)
 7. [Mobile, formati e futuro](docs/07-mobile-formati-futuro.md)
 8. [Perché Go per le aste in tempo reale](docs/08-perche-go.md): il millisecondo, misurato
-9. [Glossario](docs/glossario.md)
+9. [Dalla campagna alla misurazione](docs/09-dalla-campagna-alla-misurazione.md): brief, pacing, attribuzione, incrementalità e troubleshooting
+10. [Supply chain, frodi e qualità](docs/10-supply-chain-e-qualita.md): ads.txt, sellers.json, schain, SPO e suitability
+11. [Standard, fonti e aggiornamenti](docs/11-standard-e-fonti.md): riferimenti primari e stato verificato al 9 dicembre 2026
+12. [Glossario](docs/glossario.md)
 
 ## In una figura
 
@@ -44,4 +47,4 @@ dell'exchange e il report del trading desk. Dettagli, esperimenti e API in [`lab
 
 - Osservatori Digital Innovation, Politecnico di Milano: [Programmatic Advertising: definizione](https://www.osservatori.net/blog/internet-media-advertising/programmatic-advertising-definizione/)
 - Inside Marketing: [Programmatic advertising, glossario](https://www.insidemarketing.it/glossario/definizione/programmatic-advertising/)
-- IAB Tech Lab: specifiche OpenRTB, ads.txt, sellers.json
+- [Fonti primarie e date di verifica](docs/11-standard-e-fonti.md): IAB Tech Lab, IAB Europe, MRC, Prebid, Garante, WebKit, Google e Apple.

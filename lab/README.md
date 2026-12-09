@@ -134,3 +134,9 @@ docker run --rm -v "$PWD":/src -w /src golang:1.23-alpine go test ./...
 È un laboratorio didattico, non un exchange di produzione: una sola impression per richiesta, nessuna PMP né deal ID,
 nessun cookie syncing (la DMP usa direttamente l'id utente), nessuna gestione del consenso, budget tenuto in memoria e
 riallineato col trading desk ogni secondo (una DSP può sforare di poche impression), stato perso a ogni riavvio.
+
+La vittoria è usata come evento di spesa: non ci sono rendering nel browser, verifica di viewability,
+notifiche di fatturazione `burl`, filtraggio IVT o validazione ads.txt/sellers.json/schain. I risultati simulati
+non dimostrano conformità OpenRTB completa né performance commerciali. Vedi
+[dal bid alla conversione](../docs/09-dalla-campagna-alla-misurazione.md) e
+[controlli di filiera](../docs/10-supply-chain-e-qualita.md) per ciò che manca intenzionalmente.

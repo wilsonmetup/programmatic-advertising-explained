@@ -68,11 +68,16 @@ confronta i risultati in un unico report.
 |---|---|
 | **Ad Server** | Eroga materialmente l'annuncio e conta impression e clic, sia lato editore sia lato investitore. |
 | **Centro media / agenzia** | Pianifica e compra per conto degli investitori, spesso attraverso il proprio trading desk. |
-| **Ad Network** | L'intermediario "pre-programmatic": rivende in blocco l'inventory di molti siti. |
+| **Ad Network** | Aggrega e rivende inventory; può operare anche dentro filiere programmatiche. |
 | **Verificatori** | Terze parti che misurano viewability, brand safety e traffico fraudolento. |
-| **CMP** (*Consent Management Platform*) | Raccoglie il consenso dell'utente al trattamento dei dati, prerequisito del targeting comportamentale in Europa. |
+| **CMP** (*Consent Management Platform*) | Raccoglie e comunica le scelte privacy; non garantisce da sola la liceità dei trattamenti. |
 
-Tutti questi attori sono riprodotti, in piccolo, nel [laboratorio](../lab/README.md).
+SSP ed exchange possono essere funzioni dello stesso fornitore: il diagramma separa **ruoli**, non necessariamente
+aziende. DMP e trading desk non sono passaggi obbligatori di ogni asta; la DSP può usare segnali contestuali o cache.
+
+Il [laboratorio](../lab/README.md) riproduce publisher, SSP, exchange, DSP, DMP e trading desk, ma **non** CMP,
+verificatori né un ad server completo. Per CDP, identità e clean room: [dati](05-dati-e-targeting.md) e
+[misurazione](09-dalla-campagna-alla-misurazione.md).
 
 ---
 

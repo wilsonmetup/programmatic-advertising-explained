@@ -8,12 +8,12 @@ Il programmatic non manda in pensione le metriche classiche, ma le legge con una
 |---|---|---|
 | **CPM** | costo / impression × 1000 | prezzo di mille impression |
 | **eCPM** | ricavo (o spesa) / impression × 1000 | CPM *effettivo* medio, confrontabile fra campagne e modelli diversi |
-| **vCPM** | costo / impression *viewable* × 1000 | paga solo ciò che è stato visto davvero |
-| **CTR** | clic / impression | interesse suscitato |
+| **vCPM** | costo / impression *viewable* × 1000 | costo per esposizioni che superano le soglie di visibilità |
+| **CTR** | clic / impression × 100 | interesse suscitato |
 | **CPC** | costo / clic | costo del traffico |
 | **CPA / CPL** | costo / acquisizioni (o lead) | costo del risultato |
-| **CPUL** | costo / utenti unici atterrati sulla landing | come il CPC ma senza doppioni e clic di bot |
-| **Bounce rate** | % di utenti che lasciano la landing senza azioni di valore | qualità del traffico |
+| **CPUL** | costo / utenti unici atterrati sulla landing | costo per visitatore deduplicato; richiede filtri IVT separati |
+| **Bounce rate** | quota di sessioni “rimbalzate”, secondo la definizione dello strumento | qualità del traffico; non confrontare definizioni diverse |
 | **Average session** | durata e pagine della sessione | coinvolgimento dopo il clic |
 
 Due principi:
@@ -28,16 +28,23 @@ vCPM, CPUL, bounce rate e durata della sessione.
 
 ## Viewability
 
-La **viewability** misura le impression **effettivamente visibili**. Un banner in fondo alla pagina, se l'utente non ci
-arriva, è stato *erogato* ma non *visto*.
+La **viewability** misura l'**opportunità di vedere** un annuncio, non attenzione, ricordo o persone reali.
+Un banner in fondo alla pagina può essere erogato senza raggiungere la soglia di visibilità.
 
 Lo standard di riferimento (IAB / MRC) considera *viewable* un'impression display visibile **almeno al 50% per almeno
-un secondo** (due secondi per il video). I fornitori però misurano con tecnologie diverse, quindi i numeri non sono
-sempre confrontabili.
+un secondo continuo** (per il video, almeno il 50% per due secondi continui durante la riproduzione).
+Sono soglie di riferimento per i contesti applicabili, con eccezioni: per grandi annunci display, almeno
+242.500 pixel, la soglia di area può essere il 30%. Per il desktop la scheda del browser deve essere in primo piano.
+Non trasferire queste soglie automaticamente a CTV, audio o DOOH. I fornitori misurano con tecnologie diverse:
+verificare perimetro e metodo prima di confrontare i numeri.
 
 Per migliorarla, la guida IAB indica: contenuti che trattengono l'utente, pagine progettate per posizionare bene gli
-annunci, **bassa latenza** di caricamento. I formati piccoli (300×250, 728×90) tendono a essere più viewable di quelli
-grandi, che però possono incidere di più sull'engagement.
+annunci e **bassa latenza** di caricamento. Non esiste un formato sempre migliore: contano layout,
+scorrimento, device e modalità di caricamento.
+
+Dichiarare la quota misurabile e usare le impression **misurabili** come denominatore della viewability.
+Per esempi numerici, ROAS, attribuzione e incrementalità: [capitolo 9](09-dalla-campagna-alla-misurazione.md).
+Riferimenti di misura: [MRC e standard](11-standard-e-fonti.md).
 
 ## Brand safety
 
@@ -56,8 +63,11 @@ riservati). I rischi principali:
 
 Contromisure: affidarsi a piattaforme che garantiscono trasparenza su creatività, dati e metodologie di targeting;
 standard IAB Tech Lab come **ads.txt** (l'editore dichiara chi è autorizzato a vendere il suo inventory),
-**sellers.json** e **SupplyChain object** (chi ha toccato l'impression lungo la filiera); verifiche di terze parti
+**sellers.json** e **SupplyChain object** (identità e percorso dei venditori, non ogni soggetto tecnico); verifiche di terze parti
 indipendenti dai certificatori pre-campagna.
+
+Nessuno di questi file garantisce assenza di frode o qualità editoriale. Per un esempio ads.txt, incrocio dei
+controlli, SPO e differenza fra safety e suitability: [capitolo 10](10-supply-chain-e-qualita.md).
 
 ---
 

@@ -45,4 +45,4 @@ differenza fra i due scenari no. Riproducili con i comandi del [laboratorio](../
 
 ---
 
-Indietro: [7. Mobile, formati e futuro](07-mobile-formati-futuro.md) · [Indice](../README.md) · Avanti: [Glossario](glossario.md)
+Indietro: [7. Mobile, formati e futuro](07-mobile-formati-futuro.md) · [Indice](../README.md) · Avanti: [9. Campagna e misurazione](09-dalla-campagna-alla-misurazione.md)

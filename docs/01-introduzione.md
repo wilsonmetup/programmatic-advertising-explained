@@ -2,10 +2,10 @@
 
 > «Il giusto messaggio, al target giusto, nel momento giusto.»
 
-Il **Programmatic Advertising** è la compravendita **automatizzata** di spazi pubblicitari online. Non si comprano più
-"pacchetti" di visualizzazioni contrattati a mano con una concessionaria: piattaforme tecnologiche acquistano **singole
-impression** (la singola visualizzazione di un annuncio a un singolo utente) **in tempo reale**, spesso tramite un'**asta**
-che si chiude mentre la pagina si sta ancora caricando.
+Il **Programmatic Advertising** è la compravendita **automatizzata** di spazi pubblicitari online. Può riguardare accordi negoziati e volumi
+riservati oppure **singole opportunità pubblicitarie** acquistate in tempo reale, spesso tramite un'**asta**
+che si chiude mentre la pagina si sta caricando. Una impression conta un evento di erogazione secondo le regole
+di misura adottate: non dimostra che una persona abbia prestato attenzione.
 
 Più in generale, rientrano nel programmatic tutti i sistemi, le regole e gli algoritmi usati per **automatizzare e
 ottimizzare** l'acquisto di spazi pubblicitari e la loro erogazione a segmenti di pubblico individuati con il targeting.
@@ -15,8 +15,8 @@ Si colloca a metà strada fra automazione, real time bidding, aste e targeting a
 
 | Pilastro | Cosa significa |
 |---|---|
-| **Programmatico** | Tutte le fasi, dalla selezione del target al pagamento, avvengono su piattaforme interamente automatizzate. |
-| **Real time** | L'acquisto avviene solo nel momento in cui quella specifica impression si rende disponibile. |
+| **Programmatico** | Le piattaforme automatizzano acquisto ed erogazione; strategia, negoziazione e controlli possono restare umani. |
+| **Real time** | Nel RTB si decide sulla singola opportunità; nel guaranteed gli impegni possono essere presi prima. |
 | **Data-driven** | È il target a guidare il valore e l'acquisto di un'impression, grazie a dati di più fonti (proprie e di terzi). |
 
 ## Un esempio in una frase
@@ -42,6 +42,10 @@ Secondo l'**Osservatorio Internet Media** della School of Management del Politec
 
 - **988 milioni di euro** a fine 2025, **+8%** sul 2024;
 - per il 2026 la stima supera il miliardo: **1,07–1,08 miliardi** (+8/9%).
+
+Fonte: [Osservatorio Internet Media](https://www.osservatori.net/blog/internet-media-advertising/programmatic-advertising-definizione/),
+consultata il 9 dicembre 2026. Il dato 2026 resta una **stima**, non un consuntivo; non confrontarlo con il totale
+di tutto il digital advertising senza verificare il perimetro.
 
 La crescita è trainata dai formati diversi dal banner tradizionale (video e native, con CPM più alti) e dall'uso
 crescente dei dati di prima parte.

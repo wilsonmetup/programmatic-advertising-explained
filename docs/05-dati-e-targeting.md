@@ -1,47 +1,71 @@
 # 5. Dati e targeting
 
-Il programmatic è **data-driven**: il valore di un'impression dipende da *chi* la vede e *dove*.
+Il programmatic è **data-driven**: il valore di un'impression dipende dal contesto e, quando disponibili e
+utilizzabili lecitamente, dai segnali sul pubblico. Identificare una persona non è un requisito dell'acquisto.
 
 ## Le fonti dei dati
 
 | Tipo | Da dove arriva | Esempi |
 |---|---|---|
-| **First-party** | raccolti direttamente dall'azienda o dall'editore | CRM, acquisti, iscritti alla newsletter, comportamento sul sito o nell'app |
-| **Second-party** | dati di prima parte di un partner, condivisi per accordo | un editore di viaggi che condivide segmenti con una compagnia aerea |
-| **Third-party** | aggregati e venduti da fornitori esterni | segmenti socio-demografici, di interesse, di intenzione d'acquisto |
+| **First-party** | raccolti direttamente dall'azienda o dall'editore | CRM, acquisti, iscritti, comportamento sul sito o nell'app |
+| **Second-party** | dati di prima parte di un partner, condivisi per accordo | segmenti di un editore di viaggi per una compagnia aerea |
+| **Third-party** | aggregati e venduti da fornitori esterni | segmenti socio-demografici, di interesse o intenzione |
 
-La DMP li raccoglie, li **normalizza** (eventi diversi diventano segmenti coerenti) e li rende disponibili alle DSP.
+“First-party” descrive la relazione di raccolta, **non un'esenzione privacy**. Verificare provenienza, finalità,
+accuratezza, aggiornamento, copertura e diritti d'uso. Un segmento “in mercato auto” è spesso un'inferenza, non un
+fatto certo. Una DMP può normalizzare eventi in segmenti; una CDP tende a unificare dati proprietari per più casi
+d'uso, non soltanto pubblicitari. I confini commerciali variano e nessuna delle due è obbligatoria per il RTB.
 
 ## I tipi di targeting
 
-- **Comportamentale**: in base alla storia di navigazione dell'utente ("ha visitato tre siti di automobili questa
-  settimana" → *in mercato auto*).
-- **Socio-demografico**: età, genere, area geografica.
-- **Geografico**: paese, città, posizione del dispositivo mobile.
-- **Contestuale**: in base al **contenuto della pagina**, non all'utente. Un annuncio di pneumatici invernali accanto a
-  un articolo sulle catene da neve funziona senza sapere nulla di chi sta leggendo.
-- **Retargeting**: si torna a mostrare un messaggio a chi ha già interagito con il brand (visitato il sito, lasciato il
-  carrello).
-- **Lookalike**: si cercano utenti *simili* ai migliori clienti.
+- **Comportamentale**: storia di navigazione o interazioni, dove raccolta e uso sono consentiti.
+- **Socio-demografico**: età, genere o altre caratteristiche dichiarate o stimate; distinguere le due origini.
+- **Geografico**: paese, città o posizione; precisione, permessi e necessità del dato vanno valutati.
+- **Contestuale**: contenuto della pagina, non storia dell'utente; pneumatici invernali accanto a un articolo sulla neve.
+- **Retargeting**: raggiungere chi ha già interagito con il brand; prevedere durata ed esclusione dei già convertiti.
+- **Lookalike**: cercare profili simili a un pubblico di partenza; misurare qualità e possibili distorsioni del modello.
 
-## Cookie di terza parte
+## Cookie e identità: cosa cambia davvero
 
-I **cookie di terza parte** permettono di riconoscere lo stesso utente su siti diversi: sono alla base del targeting
-comportamentale e del *matching* degli identificativi fra DSP e SSP (*cookie syncing*).
+I cookie di terza parte sono uno dei meccanismi storici del riconoscimento cross-site. Nel **cookie syncing** due
+piattaforme associano identificativi diversi: non esiste automaticamente un ID universale. Anche quando il browser
+lo permette, il trattamento deve rispettare finalità e scelte dell'utente.
 
-- Safari li blocca dal 2017, Firefox dal 2019, Brave da sempre.
-- Google aveva annunciato nel 2020 di volerli eliminare da Chrome, ma ad **aprile 2025** ha fatto marcia indietro:
-  Chrome continua a supportarli, lasciando la scelta all'utente.
+**Stato delle fonti verificato il 9 dicembre 2026**, non promessa di disponibilità su ogni dispositivo:
 
-L'abbandono, anche parziale, dei cookie colpisce solo le campagne basate sul comportamento. Le iniziative
-**contestuali** non ne sono toccate. Per questo cresce il valore dei **dati di prima parte** e del contesto.
+- WebKit annunciò il blocco completo dei cookie di terza parte in Safari il **24 marzo 2020**, dopo l'introduzione
+  di ITP nel 2017: le due date non sono equivalenti.
+- Google il **22 aprile 2025** confermò il mantenimento della scelta dell'utente in Chrome, senza un nuovo prompt
+  dedicato. Non è corretto progettare assumendo una data universale di eliminazione dei cookie su tutti i browser.
+- Il **17 ottobre 2025** Google annunciò il ritiro di varie tecnologie Privacy Sandbox, fra cui Topics, Protected
+  Audience e Attribution Reporting API. Non presentarle come sostituti universalmente disponibili dei cookie;
+  verificare stato e calendario di dismissione della singola API prima di integrarla.
 
-## Privacy e consenso
+Le restrizioni agli identificativi incidono su retargeting, deduplicazione della reach, frequency cap e attribuzione,
+**anche quando la selezione dell'annuncio è contestuale**. Il contestuale può funzionare senza identità cross-site,
+ma non rende automaticamente anonimi gli altri dati della richiesta (per esempio IP, URL e identificativi nei log).
 
-In Europa il trattamento dei dati per la pubblicità personalizzata richiede una base giuridica secondo il **GDPR**,
-tipicamente il consenso dell'utente. Le **CMP** (*Consent Management Platform*) raccolgono il consenso e lo trasmettono
-lungo la filiera, nella bid request, come stringa standard (il *TCF* di IAB Europe). Senza consenso, la DSP deve
-rinunciare ai dati personali e può contare solo sul contesto.
+Email sottoposte a hash e identificativi alternativi non sono automaticamente anonimi: se collegabili a persone
+restano dati personali. Non usare fingerprinting o segnali alternativi per aggirare un rifiuto del tracking.
+
+## Privacy e consenso: tre livelli da non confondere
+
+1. **Normativa**: in UE distinguere accesso/archiviazione sul dispositivo (ePrivacy e disciplina nazionale) e
+   trattamento di dati personali (GDPR). Per il tracciamento pubblicitario non necessario è normalmente richiesto
+   consenso preventivo; la base giuridica va valutata per ciascuna finalità, non per l'etichetta “programmatic”.
+2. **Segnali tecnici**: la CMP raccoglie e comunica le scelte. TCF di IAB Europe e GPP di IAB Tech Lab standardizzano
+   segnali: una stringa presente non dimostra da sola consenso valido né conformità dell'intera filiera.
+3. **Regole delle piattaforme**: browser e sistemi operativi possono impedire una funzione anche se il trattamento
+   ha una base giuridica. Nelle app Apple, ATT disciplina il tracking nei casi previsti dalla piattaforma;
+   autorizzazione ATT e consenso GDPR non sono intercambiabili.
+
+In pratica: non attivare tracking non necessario prima della scelta; propagare rifiuto e revoca; verificare finalità
+e vendor consentiti; minimizzare campi nei bidstream e conservazione nei log. Un rifiuto non autorizza a ricostruire
+l'identità con altri mezzi. Il trattamento eventualmente necessario per sicurezza o erogazione va valutato a parte:
+“senza consenso = nessun dato personale mai” è una semplificazione scorretta, come “contestuale = nessun obbligo”.
+
+Questa è una guida tecnica, non un parere legale. Riferimenti ufficiali e date nel
+[capitolo 11](11-standard-e-fonti.md); per l'Italia, partire dalle linee guida del Garante su cookie e tracciamento.
 
 ---
 

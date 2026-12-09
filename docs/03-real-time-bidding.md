@@ -1,7 +1,8 @@
 # 3. Real-Time Bidding: un'asta in pochi millisecondi
 
 Il **Real-Time Bidding (RTB)** è il meccanismo d'asta con cui ogni singola impression viene venduta **mentre la pagina
-si carica**. Per questo il programmatic è chiamato anche *Real Time Buying*.
+si carica**, o quando si rende disponibile uno spazio in un'app o in un flusso video/audio.
+Il RTB è **una modalità** del programmatic: non comprende gli accordi automatizzati senza asta.
 
 ## Il flusso, passo per passo
 
@@ -28,7 +29,7 @@ sequenceDiagram
     P-->>U: la pagina mostra l'annuncio
 ```
 
-L'intero giro deve stare in un tempo massimo dichiarato nella richiesta, il **`tmax`**, tipicamente nell'ordine di
+L'exchange concede un tempo massimo per ricevere le offerte, inclusa la rete, il **`tmax`**, spesso nell'ordine di
 **un centinaio di millisecondi**. Una DSP che risponde dopo `tmax` è semplicemente **esclusa**: la sua offerta, anche se
 fosse la più alta, non conta. Per questo nel RTB la velocità è denaro: lo vedi misurato nel
 [laboratorio](../lab/README.md#cosa-osservare).
@@ -72,18 +73,23 @@ e la *bid response* di una DSP:
 - `price` è un **CPM**: quanto si è disposti a pagare **per mille** impression. Il costo della singola impression è
   `price / 1000`.
 - `nurl` è la **win notice**: l'exchange la chiama se l'offerta vince, sostituendo la macro `${AUCTION_PRICE}` con il
-  prezzo effettivamente pagato. Così la DSP sa quanto ha speso e può governare il budget.
+  prezzo di aggiudicazione. **Vittoria non significa impression erogata o fatturabile**: il laboratorio
+  addebita qui per semplicità; in produzione contano le policy concordate e, se supportata, `burl`.
 - Se una DSP non vuole comprare risponde **HTTP 204** (*no bid*).
+
+L'esempio JSON è abbreviato per il laboratorio: non è un messaggio di produzione completo (per esempio manca
+l'ID della singola offerta e la categoria “sport” è didattica). In produzione concordare tassonomie, campi
+obbligatori, valuta, vincoli creativi e segnali privacy. Fonti: [OpenRTB](11-standard-e-fonti.md).
 
 ## I tipi d'asta
 
 | | **Secondo prezzo** (`at: 2`) | **Primo prezzo** (`at: 1`) |
 |---|---|---|
 | Chi vince | l'offerta più alta | l'offerta più alta |
-| Quanto paga | la **seconda** offerta + un centesimo (o il floor, se è l'unico offerente) | **la propria** offerta |
+| Quanto paga | la seconda offerta con floor e incremento secondo le regole dell'exchange | **la propria** offerta |
 | Strategia della DSP | offrire il valore vero dell'impression | offrire **meno** del valore (*bid shading*) |
 
-Esempio con floor 0,50 € e offerte 4,00 / 2,50 / 1,00:
+Esempio didattico con incremento 0,01 € CPM, floor 0,50 € e offerte 4,00 / 2,50 / 1,00:
 
 - secondo prezzo: vince chi offre 4,00 e paga **2,51**;
 - primo prezzo: vince chi offre 4,00 e paga **4,00**.
@@ -91,6 +97,10 @@ Esempio con floor 0,50 € e offerte 4,00 / 2,50 / 1,00:
 Per molti anni lo standard è stato il secondo prezzo; con la diffusione dell'header bidding il mercato si è spostato in
 gran parte sul **primo prezzo** (Google lo ha adottato su Ad Manager nel 2019). Le DSP hanno risposto con il **bid
 shading**: algoritmi che stimano l'offerta minima sufficiente a vincere.
+
+L'incremento di 0,01 è una scelta didattica, non una costante imposta da OpenRTB. Il bid shading non garantisce
+il prezzo minimo vincente; offrire il valore vero è una proprietà del modello ideale al secondo prezzo, non
+una strategia universale con budget, fee e aste a più livelli.
 
 ## Il floor (prezzo di riserva)
 
