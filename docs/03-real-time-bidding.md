@@ -32,7 +32,7 @@ sequenceDiagram
 L'exchange concede un tempo massimo per ricevere le offerte, inclusa la rete, il **`tmax`**, spesso nell'ordine di
 **un centinaio di millisecondi**. Una DSP che risponde dopo `tmax` è semplicemente **esclusa**: la sua offerta, anche se
 fosse la più alta, non conta. Per questo nel RTB la velocità è denaro: lo vedi misurato nel
-[laboratorio](../lab/README.md#cosa-osservare).
+[laboratorio](../lab/README.md#esperimenti).
 
 ## Il linguaggio comune: OpenRTB
 
@@ -45,7 +45,7 @@ Le piattaforme si parlano con **OpenRTB**, lo standard dell'IAB Tech Lab. Una *b
   "at": 2,
   "cur": ["EUR"],
   "imp": [{ "id": "1", "banner": { "w": 300, "h": 250 }, "bidfloor": 1.50, "bidfloorcur": "EUR" }],
-  "site": { "domain": "corriamo.it", "cat": ["sport"] },
+  "site": { "domain": "gazzetta.local", "cat": ["sport"] },
   "user": { "id": "u-001" },
   "device": { "geo": { "country": "ITA" } }
 }

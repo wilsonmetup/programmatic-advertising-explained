@@ -1,10 +1,30 @@
-# Filiera del Programmatic Advertising: un container per attore, rete privata, solo SSP ed exchange esposti.
+# Filiera del Programmatic Advertising su gazzetta.local: un container per attore, nginx come unico ingresso HTTP.
 x-app: &app
   build: .
   image: programmatic-lab:latest
   restart: unless-stopped
 
+x-dsp-env: &dsp-env
+  ADDR: ":8090"
+  DMP_URL: http://dmp:8085
+  TD_URL: http://trading-desk:8086
+
 services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: programmatic
+      MYSQL_USER: lab
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?manca lab/.env, copia .env.example}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?manca lab/.env}
+    volumes: ["mysql-data:/var/lib/mysql"]
+    ports: ["127.0.0.1:3307:3306"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u lab -p\"$$MYSQL_PASSWORD\" --silent"]
+      interval: 3s
+      retries: 40
+
   dmp:
     <<: *app
     command: ["dmp"]
@@ -22,39 +42,21 @@ services:
   dsp-alfa:
     <<: *app
     command: ["dsp"]
-    environment:
-      DSP_NAME: alfa
-      ADDR: ":8090"
-      PUBLIC_URL: http://dsp-alfa:8090
-      DMP_URL: http://dmp:8085
-      TD_URL: http://trading-desk:8086
-      LATENCY_MS: "3"
+    environment: { <<: *dsp-env, DSP_NAME: alfa, PUBLIC_URL: "http://dsp-alfa:8090", LATENCY_MS: "3" }
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"], interval: 2s, retries: 15 }
     depends_on: { dmp: { condition: service_healthy }, trading-desk: { condition: service_healthy } }
 
   dsp-beta:
     <<: *app
     command: ["dsp"]
-    environment:
-      DSP_NAME: beta
-      ADDR: ":8090"
-      PUBLIC_URL: http://dsp-beta:8090
-      DMP_URL: http://dmp:8085
-      TD_URL: http://trading-desk:8086
-      LATENCY_MS: "8"
+    environment: { <<: *dsp-env, DSP_NAME: beta, PUBLIC_URL: "http://dsp-beta:8090", LATENCY_MS: "8" }
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"], interval: 2s, retries: 15 }
     depends_on: { dmp: { condition: service_healthy }, trading-desk: { condition: service_healthy } }
 
   dsp-lenta:
     <<: *app
     command: ["dsp"]
-    environment:
-      DSP_NAME: lenta
-      ADDR: ":8090"
-      PUBLIC_URL: http://dsp-lenta:8090
-      DMP_URL: http://dmp:8085
-      TD_URL: http://trading-desk:8086
-      LATENCY_MS: "${LENTA_LATENCY_MS:-150}"
+    environment: { <<: *dsp-env, DSP_NAME: lenta, PUBLIC_URL: "http://dsp-lenta:8090", LATENCY_MS: "${LENTA_LATENCY_MS:-150}" }
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"], interval: 2s, retries: 15 }
     depends_on: { dmp: { condition: service_healthy }, trading-desk: { condition: service_healthy } }
 
@@ -66,9 +68,11 @@ services:
       AUCTION_TYPE: "${AUCTION_TYPE:-2}"
       MAX_TMAX_MS: "120"
       DSP_ENDPOINTS: alfa=http://dsp-alfa:8090/bid,beta=http://dsp-beta:8090/bid,lenta=http://dsp-lenta:8090/bid
+      LEDGER_DSN: "lab:${MYSQL_PASSWORD}@tcp(mysql:3306)/programmatic?parseTime=true&loc=UTC"
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"], interval: 2s, retries: 15 }
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
+      mysql: { condition: service_healthy }
       dsp-alfa: { condition: service_healthy }
       dsp-beta: { condition: service_healthy }
       dsp-lenta: { condition: service_healthy }
@@ -84,12 +88,53 @@ services:
     ports: ["127.0.0.1:8081:8081"]
     depends_on: { ad-exchange: { condition: service_healthy } }
 
+  gazzetta:
+    build: ./gazzetta
+    image: programmatic-gazzetta:latest
+    restart: unless-stopped
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"], interval: 3s, retries: 20 }
+
+  dashboard:
+    build: ./dashboard
+    image: programmatic-dashboard:latest
+    restart: unless-stopped
+    environment:
+      APP_NAME: "Programmatic Advertising"
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: ${APP_KEY:?manca lab/.env}
+      APP_URL: http://programmaticadvertising.dashboard.local
+      APP_LOCALE: it
+      LOG_CHANNEL: stderr
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_DATABASE: programmatic
+      DB_USERNAME: lab
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+      QUEUE_CONNECTION: sync
+      TRADING_DESK_URL: http://trading-desk:8086
+      DASHBOARD_USER: ${DASHBOARD_USER:?manca lab/.env}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?manca lab/.env}
+    depends_on: { mysql: { condition: service_healthy } }
+
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:80:80", "[::1]:80:80"]
+    volumes: ["./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on:
+      gazzetta: { condition: service_healthy }
+      ssp: { condition: service_healthy }
+      dashboard: { condition: service_started }
+
   publisher:
     <<: *app
     command: ["publisher"]
     restart: "no"
     profiles: ["simulazione"]
-    healthcheck: { disable: true }
     environment:
       SSP_URL: http://ssp:8081
       EXCHANGE_URL: http://ad-exchange:8080
@@ -97,3 +142,15 @@ services:
       REQUESTS: "${REQUESTS:-300}"
       CONCURRENCY: "${CONCURRENCY:-16}"
     depends_on: { ssp: { condition: service_healthy } }
+
+  traffico:
+    <<: *app
+    command: ["publisher"]
+    profiles: ["traffico"]
+    environment:
+      SSP_URL: http://ssp:8081
+      RATE: "${RATE:-5}"
+    depends_on: { ssp: { condition: service_healthy } }
+
+volumes:
+  mysql-data:

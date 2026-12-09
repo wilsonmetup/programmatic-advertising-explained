@@ -31,17 +31,23 @@ for _, b := range bidders {
 ## Il millisecondo misurato
 
 Nel laboratorio una delle tre DSP (`lenta`) risponde, di default, dopo 150 ms: oltre il `tmax` di 100 ms. Con lo
-stesso traffico (300 impression, 16 in parallelo, stesso seme casuale) sul nostro portatile:
+stesso traffico sull'inventory di gazzetta.local (300 impression, 16 in parallelo, stesso seme casuale), misurato il
+9 dicembre 2026 su un portatile:
 
-| Scenario | Latenza asta (mediana) | Impression vendute | eCPM per l'editore |
-|---|---|---|---|
-| DSP `lenta` a 150 ms (fuori tempo) | ~94 ms | 85% | 1,25 € |
-| DSP `lenta` a 5 ms (in tempo) | ~9 ms | 97% | 1,80 € |
+| Scenario | Latenza asta (mediana) | Impression vendute | Ricavo editore | eCPM |
+|---|---|---|---|---|
+| DSP `lenta` a 150 ms (fuori tempo) | ~92 ms | 85% | 0,42 € | 1,65 € |
+| DSP `lenta` a 5 ms (in tempo) | ~9 ms | 100% | 0,86 € | 2,88 € |
 
-La DSP lenta **non vince mai un'asta**, anche se la sua campagna offre fino a 12 € CPM. L'exchange deve comunque
-aspettarla fino alla scadenza, e l'editore perde la sua concorrenza: meno impression vendute e prezzi più bassi. In
+La DSP lenta **non vince mai un'asta**, anche se le sue campagne offrono fino a 12 € CPM. L'exchange deve comunque
+aspettarla fino al taglio, e l'editore perde la sua concorrenza: meno impression vendute e prezzi più bassi. In
 un'asta al secondo prezzo, il prezzo lo fa proprio il secondo offerente. I numeri cambiano da macchina a macchina; la
-differenza fra i due scenari no. Riproducili con i comandi del [laboratorio](../lab/README.md#cosa-osservare).
+differenza fra i due scenari no. Riproducili con i comandi del [laboratorio](../lab/README.md#esperimenti), e guarda
+ogni singola asta nella radiografia della dashboard.
+
+Il registro delle transazioni su MySQL resta **fuori** da questo percorso: l'exchange mette ogni asta in una coda in
+memoria e un'altra goroutine la scrive a lotti. Una scrittura su database dentro l'asta costerebbe millisecondi a
+ogni impression.
 
 ---
 

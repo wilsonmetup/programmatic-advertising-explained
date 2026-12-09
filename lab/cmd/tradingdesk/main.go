@@ -24,6 +24,7 @@ type Campaign struct {
 	Spent      float64  `json:"spent"`
 	Wins       int      `json:"wins"`
 	Creative   string   `json:"creative"`
+	Color      string   `json:"color,omitempty"`
 }
 
 type spend struct {
@@ -38,29 +39,36 @@ type desk struct {
 
 func (d *desk) seed() {
 	for _, c := range []Campaign{
-		{ID: "cmp-scarpe", Advertiser: "Corri Veloce S.p.A.", DSP: "alfa",
-			Segments: []string{"runner", "acquirente-sportivo", "appassionato-sport"}, Categories: []string{"sport"},
-			Sizes: []string{"300x250", "728x90"}, BaseCPM: 2.20, MaxCPM: 6.00, Budget: 5.00,
-			Creative: "Nuove scarpe da corsa: -20% solo oggi"},
-		{ID: "cmp-auto", Advertiser: "Auto Italia", DSP: "alfa",
-			Segments: []string{"in-mercato-auto", "eta-35-54"}, Categories: []string{"motori"},
-			Sizes: []string{"300x250", "728x90", "320x50"}, BaseCPM: 3.00, MaxCPM: 8.00, Budget: 8.00,
+		{ID: "cmp-maglie", Advertiser: "Store Ufficiale Calcio", DSP: "alfa", Color: "#0b3d91",
+			Segments: []string{"tifoso-calcio", "eta-18-24", "eta-25-34"}, Categories: []string{"sport"},
+			Sizes: []string{"300x250", "728x90", "320x50"}, BaseCPM: 2.40, MaxCPM: 6.50, Budget: 40,
+			Creative: "Le maglie 2026/27 sono arrivate"},
+		{ID: "cmp-scarpe", Advertiser: "Corri Veloce", DSP: "alfa", Color: "#c2410c",
+			Segments: []string{"runner", "acquirente-sportivo"}, Categories: []string{"sport"},
+			Sizes: []string{"300x250", "728x90"}, BaseCPM: 2.20, MaxCPM: 6.00, Budget: 30,
+			Creative: "Scarpe da corsa: -20% solo oggi"},
+		{ID: "cmp-auto", Advertiser: "Auto Italia", DSP: "alfa", Color: "#334155",
+			Segments: []string{"in-mercato-auto", "appassionato-motori", "eta-35-54"},
+			Sizes:    []string{"300x250", "728x90", "320x50"}, BaseCPM: 3.00, MaxCPM: 8.00, Budget: 40,
 			Creative: "Prova la nuova ibrida: test drive gratuito"},
-		{ID: "cmp-voli", Advertiser: "Vola Lontano", DSP: "beta",
-			Segments: []string{"viaggiatore", "viaggiatore-frequente"}, Categories: []string{"viaggi"},
-			Sizes: []string{"300x250", "320x50"}, BaseCPM: 2.50, MaxCPM: 7.00, Budget: 6.00,
-			Creative: "Voli per Lisbona da 39 euro"},
-		{ID: "cmp-phone", Advertiser: "Telefonia Smart", DSP: "beta",
-			Segments: []string{"tech-enthusiast", "acquirente-tech", "eta-18-24"}, Categories: []string{"tech"},
-			Sizes: []string{"300x250", "728x90", "320x50"}, BaseCPM: 2.80, MaxCPM: 7.50, Budget: 6.00,
-			Creative: "Smartphone 5G con 24 rate a tasso zero"},
-		{ID: "cmp-banca", Advertiser: "Banca Futura", DSP: "lenta",
-			Segments: []string{"investitore", "eta-55-plus", "cliente-esistente"}, Categories: []string{"finanza"},
-			Sizes: []string{"300x250", "728x90"}, BaseCPM: 4.00, MaxCPM: 12.00, Budget: 10.00,
+		{ID: "cmp-casco", Advertiser: "Casco Pro", DSP: "beta", Color: "#991b1b",
+			Segments: []string{"appassionato-motori"}, Sizes: []string{"300x250", "320x50"},
+			BaseCPM: 2.60, MaxCPM: 7.00, Budget: 30, Creative: "Il casco dei campioni, in 24 rate"},
+		{ID: "cmp-phone", Advertiser: "Telefonia Smart", DSP: "beta", Color: "#4338ca",
+			Segments: []string{"tech-enthusiast", "acquirente-tech", "eta-18-24"},
+			Sizes:    []string{"300x250", "728x90", "320x50"}, BaseCPM: 2.80, MaxCPM: 7.50, Budget: 30,
+			Creative: "Partite in 4K sul nuovo smartphone 5G"},
+		{ID: "cmp-brand", Advertiser: "Bibita Fresca", DSP: "beta", Color: "#0f766e",
+			Segments: nil, Sizes: []string{"300x250", "728x90", "320x50"}, BaseCPM: 0.80, MaxCPM: 1.50, Budget: 20,
+			Creative: "Bibita Fresca: la sete dello sport"},
+		{ID: "cmp-racchetta", Advertiser: "Racchette Ace", DSP: "lenta", Color: "#166534",
+			Segments: []string{"appassionato-tennis"}, Categories: []string{"sport"},
+			Sizes: []string{"300x250", "728x90"}, BaseCPM: 3.20, MaxCPM: 9.00, Budget: 30,
+			Creative: "La racchetta delle Finals"},
+		{ID: "cmp-banca", Advertiser: "Banca Futura", DSP: "lenta", Color: "#1e3a8a",
+			Segments: []string{"investitore", "eta-55-plus", "cliente-esistente"},
+			Sizes:    []string{"300x250", "728x90"}, BaseCPM: 4.00, MaxCPM: 12.00, Budget: 50,
 			Creative: "Conto deposito al 3%"},
-		{ID: "cmp-brand", Advertiser: "Bibita Fresca", DSP: "beta",
-			Segments: nil, Sizes: []string{"300x250", "728x90", "320x50"}, BaseCPM: 0.80, MaxCPM: 1.50, Budget: 3.00,
-			Creative: "Bibita Fresca: dissetati"},
 	} {
 		c := c
 		d.campaigns[c.ID] = &c

@@ -13,6 +13,7 @@ import (
 
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/auction"
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/httpx"
+	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/ledger"
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/openrtb"
 )
 
@@ -58,6 +59,9 @@ func (m *metrics) record(lat time.Duration, sold bool, winner string, late []str
 	defer m.mu.Unlock()
 	m.auctions++
 	m.latencies = append(m.latencies, lat)
+	if len(m.latencies) > 20000 {
+		m.latencies = append(m.latencies[:0], m.latencies[len(m.latencies)-10000:]...)
+	}
 	if sold {
 		m.sold++
 		m.wins[winner]++
@@ -91,6 +95,15 @@ func main() {
 	maxTMax := httpx.EnvInt("MAX_TMAX_MS", 120)
 	m := &metrics{timeouts: map[string]int{}, wins: map[string]int{}}
 
+	var book *ledger.Writer
+	if dsn := httpx.Env("LEDGER_DSN", ""); dsn != "" {
+		var err error
+		if book, err = ledger.New(dsn); err != nil {
+			log.Fatalf("[ad-exchange] registro MySQL non configurabile: %v", err)
+		}
+		log.Printf("[ad-exchange] transazioni registrate su MySQL, a lotti e fuori dal percorso dell'asta")
+	}
+
 	seats := make([]string, 0, len(dsps))
 	for s := range dsps {
 		seats = append(seats, s)
@@ -118,43 +131,45 @@ func main() {
 		}
 		cands, stats := auction.Collect(r.Context(), bidders, budget)
 
-		resp := openrtb.BidResponse{ID: req.ID, Cur: "EUR"}
-		var winnerSeat string
-		anySold := false
-		for _, imp := range req.Imp {
-			var forImp []auction.Candidate
-			for _, c := range cands {
-				if c.ImpID == imp.ID {
-					forImp = append(forImp, c)
-				}
+		imp := req.Imp[0]
+		var forImp []auction.Candidate
+		for _, c := range cands {
+			if c.ImpID == imp.ID {
+				forImp = append(forImp, c)
 			}
-			res := auction.Resolve(forImp, imp.BidFloor, auctionType)
-			if !res.Sold {
-				continue
-			}
-			anySold = true
-			winnerSeat = res.Winner.Seat
+		}
+		res := auction.Resolve(forImp, imp.BidFloor, auctionType)
+		outcomes := auction.Outcomes(stats, forImp, res, imp.BidFloor)
+		lat := time.Since(start)
+
+		resp := openrtb.BidResponse{ID: req.ID, Cur: "EUR", Ext: &openrtb.ResponseExt{
+			AuctionType: int(auctionType), TMax: req.TMax, Floor: imp.BidFloor, Sold: res.Sold,
+			ClearingPrice: res.ClearingPrice, LatencyMs: httpx.Ms(lat),
+		}}
+		for _, o := range outcomes {
+			resp.Ext.Seats = append(resp.Ext.Seats, openrtb.SeatExt{
+				Seat: o.Seat, Outcome: o.Outcome, Price: o.Price, Campaign: o.Campaign, LatencyMs: httpx.Ms(o.Latency),
+			})
+		}
+		if res.Sold {
 			price := fmt.Sprintf("%.2f", res.ClearingPrice)
 			if res.Winner.NURL != "" {
 				go notifyWin(strings.ReplaceAll(res.Winner.NURL, openrtb.AuctionPriceMacro, price))
 			}
-			resp.SeatBid = append(resp.SeatBid, openrtb.SeatBid{Seat: res.Winner.Seat, Bid: []openrtb.Bid{{
+			resp.SeatBid = []openrtb.SeatBid{{Seat: res.Winner.Seat, Bid: []openrtb.Bid{{
 				ID: req.ID + "-" + imp.ID, ImpID: imp.ID, Price: res.ClearingPrice, CID: res.Winner.CID,
 				AdM: strings.ReplaceAll(res.Winner.AdM, openrtb.AuctionPriceMacro, price),
-			}}})
-			log.Printf("[ad-exchange] asta %s imp %s: %d offerte, %d sotto floor %.2f, vince %s (%s) paga %s CPM, DSP che hanno risposto %d/%d, in ritardo %v",
-				req.ID, imp.ID, res.Considered, res.Discarded, imp.BidFloor, res.Winner.Seat, res.Winner.CID, price,
+			}}}}
+			log.Printf("[ad-exchange] asta %s: %d offerte, %d sotto floor %.2f, vince %s (%s) paga %s CPM, DSP che hanno risposto %d/%d, in ritardo %v",
+				req.ID, res.Considered, res.Discarded, imp.BidFloor, res.Winner.Seat, res.Winner.CID, price,
 				stats.Answered, stats.Asked, stats.LateSeats)
 		}
+		m.record(lat, res.Sold, res.Winner.Seat, stats.LateSeats)
 
-		lat := time.Since(start)
-		m.record(lat, anySold, winnerSeat, stats.LateSeats)
-		w.Header().Set("X-Auction-Ms", fmt.Sprintf("%.3f", httpx.Ms(lat)))
-		w.Header().Set("X-Auction-Timeouts", fmt.Sprintf("%d", stats.TimedOut))
-		if !anySold {
-			w.WriteHeader(http.StatusNoContent)
-			return
+		if book != nil {
+			book.Record(toLedger(req, imp, res, outcomes, stats, lat, start))
 		}
+		w.Header().Set("X-Auction-Ms", fmt.Sprintf("%.3f", httpx.Ms(lat)))
 		httpx.WriteJSON(w, http.StatusOK, resp)
 	})
 	mux.HandleFunc("GET /stats", func(w http.ResponseWriter, _ *http.Request) {
@@ -166,9 +181,43 @@ func main() {
 		m.mu.Unlock()
 		sort.Slice(lats, func(i, j int) bool { return lats[i] < lats[j] })
 		out["latenza_ms"] = map[string]float64{"p50": pct(lats, .50), "p95": pct(lats, .95), "p99": pct(lats, .99), "max": pct(lats, 1)}
+		if book != nil {
+			out["registro_mysql"] = map[string]int64{"scritte": book.Written.Load(), "scartate": book.Dropped.Load()}
+		}
 		httpx.WriteJSON(w, http.StatusOK, out)
 	})
 	httpx.Serve("ad-exchange", httpx.Env("ADDR", ":8080"), mux)
+}
+
+func toLedger(req openrtb.BidRequest, imp openrtb.Imp, res auction.Result, outs []auction.SeatOutcome,
+	stats auction.Stats, lat time.Duration, at time.Time) ledger.Auction {
+	a := ledger.Auction{
+		RequestID: req.ID, Floor: imp.BidFloor, AuctionType: req.AT, TMax: req.TMax, Sold: res.Sold,
+		ClearingPrice: res.ClearingPrice, LatencyMs: httpx.Ms(lat), Asked: stats.Asked,
+		Answered: stats.Answered, Late: stats.TimedOut, At: at,
+	}
+	if req.Site != nil {
+		a.Site = req.Site.Domain
+	}
+	if _, slot, ok := strings.Cut(imp.TagID, "/"); ok {
+		a.Slot = slot
+	} else {
+		a.Slot = imp.TagID
+	}
+	if imp.Banner != nil {
+		a.Size = fmt.Sprintf("%dx%d", imp.Banner.W, imp.Banner.H)
+	}
+	if req.User != nil {
+		a.UserID = req.User.ID
+	}
+	if res.Sold {
+		a.WinnerDSP, a.WinnerCampaign = res.Winner.Seat, res.Winner.CID
+	}
+	for _, o := range outs {
+		a.Bids = append(a.Bids, ledger.Bid{DSP: o.Seat, Campaign: o.Campaign, Price: o.Price,
+			LatencyMs: httpx.Ms(o.Latency), Outcome: o.Outcome})
+	}
+	return a
 }
 
 func notifyWin(u string) {

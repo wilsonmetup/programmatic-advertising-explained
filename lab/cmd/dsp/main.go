@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"html"
 	"log"
 	"math"
 	"net/http"
@@ -27,6 +28,7 @@ type campaign struct {
 	Budget     float64  `json:"budget"`
 	Spent      float64  `json:"spent"`
 	Creative   string   `json:"creative"`
+	Color      string   `json:"color"`
 }
 
 type dsp struct {
@@ -161,9 +163,8 @@ func (d *dsp) bid(w http.ResponseWriter, r *http.Request) {
 			Price: bestPrice,
 			CID:   best.ID,
 			CrID:  best.ID + "-cr1",
-			AdM: fmt.Sprintf(`<div class="ad" data-dsp="%s" data-campagna="%s" data-prezzo="%s">%s — %s (%s)</div>`,
-				d.name, best.ID, openrtb.AuctionPriceMacro, best.Advertiser, best.Creative, bestWhy),
-			NURL: fmt.Sprintf("%s/win?cmp=%s&price=%s", d.publicURL, url.QueryEscape(best.ID), openrtb.AuctionPriceMacro),
+			AdM:   creative(d.name, best, bestWhy, imp.Banner.W, imp.Banner.H),
+			NURL:  fmt.Sprintf("%s/win?cmp=%s&price=%s", d.publicURL, url.QueryEscape(best.ID), openrtb.AuctionPriceMacro),
 		})
 	}
 	if len(bids) == 0 {
@@ -173,6 +174,21 @@ func (d *dsp) bid(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, openrtb.BidResponse{
 		ID: req.ID, Cur: "EUR", SeatBid: []openrtb.SeatBid{{Seat: d.name, Bid: bids}},
 	})
+}
+
+func creative(dspName string, c *campaign, why string, w, h int) string {
+	color := c.Color
+	if color == "" {
+		color = "#1f2a44"
+	}
+	big := "20px"
+	if h < 100 {
+		big = "15px"
+	}
+	return fmt.Sprintf(`<div class="ad" data-dsp="%s" data-campagna="%s" data-prezzo="%s" style="box-sizing:border-box;width:%dpx;height:%dpx;background:%s;color:#fff;font:14px/1.25 system-ui,sans-serif;padding:10px 12px;display:flex;flex-direction:column;justify-content:center;overflow:hidden">`+
+		`<strong style="font-size:%s">%s</strong><span>%s</span><small style="opacity:.75;margin-top:4px">%s · %s</small></div>`,
+		html.EscapeString(dspName), html.EscapeString(c.ID), openrtb.AuctionPriceMacro, w, h, html.EscapeString(color),
+		big, html.EscapeString(c.Advertiser), html.EscapeString(c.Creative), html.EscapeString(c.ID), html.EscapeString(why))
 }
 
 func (d *dsp) win(w http.ResponseWriter, r *http.Request) {

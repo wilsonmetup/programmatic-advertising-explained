@@ -31,17 +31,22 @@ flowchart LR
 
 ## Il laboratorio
 
-La cartella [`lab/`](lab/README.md) contiene una filiera programmatic in miniatura: un servizio Go per ogni attore,
-collegati con Docker Compose e un simulatore che genera traffico.
+La cartella [`lab/`](lab/README.md) contiene una filiera programmatic in miniatura intorno a un sito vero:
+
+- **`http://gazzetta.local`** (Next.js): un quotidiano sportivo che mette all'asta i suoi spazi a ogni apertura della
+  pagina, con l'interruttore «Mostra le aste» per vedere offerte, vincitore, prezzo e millisecondi;
+- **SSP, Ad Exchange, tre DSP, DMP e Trading Desk** in Go, uno per container, che si parlano in OpenRTB;
+- **`http://programmaticadvertising.dashboard.local`** (Laravel): vendite, acquisti e transazioni da MySQL, con la
+  radiografia di ogni singola asta;
+- **nginx** come unico ingresso, tutto avviato con Docker Compose.
 
 ```bash
 cd lab
+cp .env.example .env    # poi scegli password e utente della dashboard
 docker compose up -d --build
-docker compose --profile simulazione run --rm publisher
 ```
 
-Vedrai le singole aste (chi vince, a che prezzo, in quanti millisecondi), il riepilogo dell'editore, le statistiche
-dell'exchange e il report del trading desk. Dettagli, esperimenti e API in [`lab/README.md`](lab/README.md).
+Domini, esperimenti e dettagli in [`lab/README.md`](lab/README.md).
 
 ## Fonti
 

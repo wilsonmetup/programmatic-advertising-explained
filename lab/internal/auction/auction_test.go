@@ -117,3 +117,53 @@ func (f fakeBidder) Bid(ctx context.Context) ([]Candidate, error) {
 	}
 	return []Candidate{{Seat: f.seat, Price: f.price}}, nil
 }
+
+func TestCollectRecordsPerSeatStatusAndLatency(t *testing.T) {
+	bidders := []Bidder{
+		fakeBidder{seat: "veloce", delay: 2 * time.Millisecond, price: 2},
+		fakeBidder{seat: "passa", delay: 1 * time.Millisecond},
+		fakeBidder{seat: "lento", delay: 200 * time.Millisecond, price: 9},
+		fakeBidder{seat: "rotto", delay: 1 * time.Millisecond, err: errors.New("500")},
+	}
+	_, stats := Collect(context.Background(), bidders, 30*time.Millisecond)
+	got := map[string]SeatResult{}
+	for _, s := range stats.Seats {
+		got[s.Seat] = s
+	}
+	want := map[string]string{"veloce": StatusAnswered, "passa": StatusNoBid, "lento": StatusLate, "rotto": StatusError}
+	for seat, st := range want {
+		if got[seat].Status != st {
+			t.Fatalf("%s: stato atteso %s, ottenuto %+v", seat, st, got[seat])
+		}
+	}
+	if got["veloce"].Latency <= 0 || got["veloce"].Latency > 25*time.Millisecond {
+		t.Fatalf("latenza del seat veloce non registrata: %v", got["veloce"].Latency)
+	}
+	if got["lento"].Latency < 30*time.Millisecond {
+		t.Fatalf("il ritardatario vale almeno tmax, ottenuto %v", got["lento"].Latency)
+	}
+}
+
+func TestOutcomesClassifiesEverySeat(t *testing.T) {
+	stats := Stats{Seats: []SeatResult{
+		{Seat: "alfa", Status: StatusAnswered}, {Seat: "beta", Status: StatusAnswered},
+		{Seat: "gamma", Status: StatusAnswered}, {Seat: "delta", Status: StatusNoBid},
+		{Seat: "lenta", Status: StatusLate}, {Seat: "rotta", Status: StatusError},
+	}}
+	cands := []Candidate{{Seat: "alfa", Price: 4}, {Seat: "beta", Price: 2.5}, {Seat: "gamma", Price: 0.4}}
+	res := Resolve(cands, 1.0, SecondPrice)
+	out := Outcomes(stats, cands, res, 1.0)
+	want := map[string]string{"alfa": OutcomeWon, "beta": OutcomeLost, "gamma": OutcomeBelowFloor,
+		"delta": OutcomeNoBid, "lenta": OutcomeLate, "rotta": OutcomeError}
+	if len(out) != len(want) {
+		t.Fatalf("attesi %d esiti, ottenuti %d: %+v", len(want), len(out), out)
+	}
+	for _, o := range out {
+		if want[o.Seat] != o.Outcome {
+			t.Fatalf("%s: esito atteso %s, ottenuto %s", o.Seat, want[o.Seat], o.Outcome)
+		}
+		if o.Seat == "beta" && o.Price != 2.5 {
+			t.Fatalf("il prezzo offerto va conservato anche per chi perde, ottenuto %v", o.Price)
+		}
+	}
+}

@@ -48,9 +48,28 @@ type Geo struct {
 }
 
 type BidResponse struct {
-	ID      string    `json:"id"`
-	SeatBid []SeatBid `json:"seatbid,omitempty"`
-	Cur     string    `json:"cur,omitempty"`
+	ID      string       `json:"id"`
+	SeatBid []SeatBid    `json:"seatbid,omitempty"`
+	Cur     string       `json:"cur,omitempty"`
+	Ext     *ResponseExt `json:"ext,omitempty"`
+}
+
+type ResponseExt struct {
+	AuctionType   int       `json:"auction_type"`
+	TMax          int       `json:"tmax"`
+	Floor         float64   `json:"floor"`
+	Sold          bool      `json:"sold"`
+	ClearingPrice float64   `json:"clearing_price,omitempty"`
+	LatencyMs     float64   `json:"latency_ms"`
+	Seats         []SeatExt `json:"seats"`
+}
+
+type SeatExt struct {
+	Seat      string  `json:"seat"`
+	Outcome   string  `json:"outcome"`
+	Price     float64 `json:"price,omitempty"`
+	Campaign  string  `json:"campaign,omitempty"`
+	LatencyMs float64 `json:"latency_ms"`
 }
 
 type SeatBid struct {

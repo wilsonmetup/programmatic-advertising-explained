@@ -70,6 +70,26 @@ type Bidder interface {
 	Bid(ctx context.Context) ([]Candidate, error)
 }
 
+const (
+	StatusAnswered = "answered"
+	StatusNoBid    = "no_bid"
+	StatusLate     = "late"
+	StatusError    = "error"
+
+	OutcomeWon        = "won"
+	OutcomeLost       = "lost"
+	OutcomeBelowFloor = "below_floor"
+	OutcomeNoBid      = "no_bid"
+	OutcomeLate       = "late"
+	OutcomeError      = "error"
+)
+
+type SeatResult struct {
+	Seat    string
+	Status  string
+	Latency time.Duration
+}
+
 type Stats struct {
 	Asked     int
 	Answered  int
@@ -77,30 +97,30 @@ type Stats struct {
 	TimedOut  int
 	Errors    int
 	LateSeats []string
+	Seats     []SeatResult
 }
 
 func Collect(parent context.Context, bidders []Bidder, tmax time.Duration) ([]Candidate, Stats) {
 	ctx, cancel := context.WithTimeout(parent, tmax)
 	defer cancel()
+	start := time.Now()
 
 	type answer struct {
 		seat  string
 		cands []Candidate
 		err   error
+		took  time.Duration
 	}
 	ch := make(chan answer, len(bidders))
 	for _, b := range bidders {
 		go func(b Bidder) {
 			c, err := b.Bid(ctx)
-			ch <- answer{b.Seat(), c, err}
+			ch <- answer{b.Seat(), c, err, time.Since(start)}
 		}(b)
 	}
 
 	stats := Stats{Asked: len(bidders)}
-	pending := make(map[string]bool, len(bidders))
-	for _, b := range bidders {
-		pending[b.Seat()] = true
-	}
+	done := make(map[string]SeatResult, len(bidders))
 	var out []Candidate
 	for range bidders {
 		select {
@@ -108,30 +128,79 @@ func Collect(parent context.Context, bidders []Bidder, tmax time.Duration) ([]Ca
 			if a.err != nil && ctx.Err() != nil {
 				continue
 			}
-			delete(pending, a.seat)
+			r := SeatResult{Seat: a.seat, Latency: a.took}
 			switch {
 			case a.err != nil:
 				stats.Errors++
+				r.Status = StatusError
 			case len(a.cands) == 0:
 				stats.Answered++
 				stats.NoBid++
+				r.Status = StatusNoBid
 			default:
 				stats.Answered++
+				r.Status = StatusAnswered
 				out = append(out, a.cands...)
 			}
+			done[a.seat] = r
 		case <-ctx.Done():
 		}
 		if ctx.Err() != nil {
 			break
 		}
 	}
+	waited := time.Since(start)
 	for _, b := range bidders {
-		if pending[b.Seat()] {
+		r, ok := done[b.Seat()]
+		if !ok {
+			r = SeatResult{Seat: b.Seat(), Status: StatusLate, Latency: waited}
 			stats.LateSeats = append(stats.LateSeats, b.Seat())
 		}
+		stats.Seats = append(stats.Seats, r)
 	}
 	stats.TimedOut = len(stats.LateSeats)
 	return out, stats
+}
+
+type SeatOutcome struct {
+	Seat     string
+	Outcome  string
+	Price    float64
+	Campaign string
+	Latency  time.Duration
+}
+
+func Outcomes(stats Stats, cands []Candidate, res Result, floor float64) []SeatOutcome {
+	best := map[string]Candidate{}
+	for _, c := range cands {
+		if b, ok := best[c.Seat]; !ok || c.Price > b.Price {
+			best[c.Seat] = c
+		}
+	}
+	out := make([]SeatOutcome, 0, len(stats.Seats))
+	for _, s := range stats.Seats {
+		o := SeatOutcome{Seat: s.Seat, Latency: s.Latency}
+		c, hasBid := best[s.Seat]
+		if hasBid {
+			o.Price, o.Campaign = c.Price, c.CID
+		}
+		switch {
+		case s.Status == StatusLate:
+			o.Outcome = OutcomeLate
+		case s.Status == StatusError:
+			o.Outcome = OutcomeError
+		case !hasBid:
+			o.Outcome = OutcomeNoBid
+		case res.Sold && res.Winner.Seat == s.Seat:
+			o.Outcome = OutcomeWon
+		case c.Price < floor || c.Price <= 0:
+			o.Outcome = OutcomeBelowFloor
+		default:
+			o.Outcome = OutcomeLost
+		}
+		out = append(out, o)
+	}
+	return out
 }
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }

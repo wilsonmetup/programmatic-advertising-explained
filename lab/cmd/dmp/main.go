@@ -35,6 +35,9 @@ var rules = map[string]map[string]string{
 	"page_view": {
 		"sport": "appassionato-sport", "running": "runner", "auto": "in-mercato-auto",
 		"viaggi": "viaggiatore", "cucina": "foodie", "tech": "tech-enthusiast", "finanza": "investitore",
+		"calcio": "tifoso-calcio", "motori": "appassionato-motori", "tennis": "appassionato-tennis",
+		"basket": "appassionato-basket", "ciclismo": "ciclista", "volley": "appassionato-sport",
+		"altri sport": "appassionato-sport",
 	},
 	"purchase": {"scarpe-running": "acquirente-sportivo", "smartphone": "acquirente-tech", "volo": "viaggiatore-frequente"},
 	"crm":      {"cliente": "cliente-esistente", "newsletter": "iscritto-newsletter"},
@@ -78,6 +81,9 @@ func (s *store) seed() {
 		{"u-006", "first-party", "page_view", "finanza"}, {"u-006", "third-party", "age", "55+"},
 		{"u-007", "first-party", "page_view", "sport"}, {"u-007", "first-party", "page_view", "running"},
 		{"u-007", "third-party", "geo", "roma"},
+		{"u-001", "first-party", "page_view", "calcio"}, {"u-002", "first-party", "page_view", "motori"},
+		{"u-004", "first-party", "page_view", "calcio"}, {"u-006", "first-party", "page_view", "tennis"},
+		{"u-007", "first-party", "page_view", "tennis"},
 	}
 	for _, e := range seed {
 		s.ingest(e)

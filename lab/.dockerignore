@@ -1,2 +1,7 @@
 README.md
 docker-compose.yml
+gazzetta
+dashboard
+nginx
+.env
+.env.example

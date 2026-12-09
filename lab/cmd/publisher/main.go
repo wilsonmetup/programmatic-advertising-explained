@@ -32,10 +32,7 @@ type adResult struct {
 }
 
 var pages = []struct{ site, slot string }{
-	{"corriamo.it", "top"}, {"corriamo.it", "box"}, {"motorinews.it", "top"}, {"motorinews.it", "box"},
-	{"partiamo.it", "box"}, {"partiamo.it", "mobile"}, {"techlab.it", "top"}, {"techlab.it", "mobile"},
-	{"borsaoggi.it", "top"}, {"borsaoggi.it", "box"}, {"quotidiano.it", "top"}, {"quotidiano.it", "box"},
-	{"quotidiano.it", "mobile"},
+	{"gazzetta.local", "top"}, {"gazzetta.local", "box"}, {"gazzetta.local", "box2"}, {"gazzetta.local", "mobile"},
 }
 
 var users = []string{"u-001", "u-002", "u-003", "u-004", "u-005", "u-006", "u-007", "u-sconosciuto-1", "u-sconosciuto-2", ""}
@@ -50,6 +47,10 @@ func main() {
 	rng := rand.New(rand.NewSource(int64(httpx.EnvInt("SEED", 42))))
 
 	waitReady(ssp + "/healthz")
+	if rate := httpx.EnvInt("RATE", 0); rate > 0 {
+		continuous(ssp, rate, rng)
+		return
+	}
 
 	type job struct{ site, slot, user string }
 	jobs := make([]job, n)
@@ -140,6 +141,40 @@ func main() {
 	}
 	if errs > 0 {
 		os.Exit(1)
+	}
+}
+
+func continuous(ssp string, rate int, rng *rand.Rand) {
+	fmt.Printf("traffico continuo verso %s: %d impression al secondo (Ctrl+C per fermare)\n", ssp, rate)
+	var sent, sold, errs int64
+	var mu sync.Mutex
+	tick := time.NewTicker(time.Second / time.Duration(rate))
+	report := time.NewTicker(10 * time.Second)
+	for {
+		select {
+		case <-report.C:
+			mu.Lock()
+			fmt.Printf("%s inviate %d, vendute %d, errori %d\n", time.Now().Format("15:04:05"), sent, sold, errs)
+			mu.Unlock()
+		case <-tick.C:
+			p := pages[rng.Intn(len(pages))]
+			u := fmt.Sprintf("%s/ad?site=%s&slot=%s&user=%s", ssp, url.QueryEscape(p.site), url.QueryEscape(p.slot),
+				url.QueryEscape(users[rng.Intn(len(users))]))
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				var r adResult
+				_, err := httpx.GetJSON(ctx, u, &r)
+				mu.Lock()
+				defer mu.Unlock()
+				sent++
+				if err != nil {
+					errs++
+				} else if r.Venduto {
+					sold++
+				}
+			}()
+		}
 	}
 }
 
