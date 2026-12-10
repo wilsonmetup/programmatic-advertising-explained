@@ -48,6 +48,28 @@ docker compose up -d --build
 
 Domini, esperimenti e dettagli in [`lab/README.md`](lab/README.md).
 
+## Il corso web
+
+La cartella [`web/`](web/README.md) contiene il **corso completo** in nove lezioni, dai fondamenti al Real-Time Bidding
+fino all'architettura in Go e al laboratorio, con esame finale, soluzioni e glossario. Esiste in due versioni con lo
+stesso contenuto:
+
+- [`web/html/index.html`](web/html/index.html): versione **interattiva**, con ricerca, quiz, simulatori e progressi
+  salvati nel browser;
+- [`web/docs/programmatic-advertising-corso.md`](web/docs/programmatic-advertising-corso.md): versione **Markdown**, in
+  cui i simulatori diventano esercizi statici.
+
+Il corso è servito da nginx su **`http://programmatic.advertising.local`**:
+
+```bash
+# in /etc/hosts: 127.0.0.1 e ::1 programmatic.advertising.local
+cd web/docker
+docker compose up -d
+```
+
+Anche il laboratorio usa la porta 80: per avviare uno dei due, ferma prima l'altro con `docker compose down`. Dettagli in
+[`web/README.md`](web/README.md).
+
 ## Fonti
 
 - Osservatori Digital Innovation, Politecnico di Milano: [Programmatic Advertising: definizione](https://www.osservatori.net/blog/internet-media-advertising/programmatic-advertising-definizione/)
