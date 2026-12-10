@@ -1,8 +1,9 @@
 # Laboratorio: gazzetta.local, una filiera programmatic che gira davvero
 
 Un quotidiano sportivo locale, **Gazzetta Locale** (`http://gazzetta.local`, Next.js), vende i suoi spazi pubblicitari
-in tempo reale. Ogni volta che la home si apre, ogni slot va all'asta: SSP, Ad Exchange, tre DSP, DMP e Trading Desk
-sono servizi Go in container separati e si parlano con un sottoinsieme di **OpenRTB**. Le transazioni finiscono in
+in tempo reale. Ogni volta che una pagina si apre, ogni slot va all'asta: l'**ad server** dell'editore fa header
+bidding fra tre SSP, ognuna con il suo Ad Exchange; tre DSP, DMP e Trading Desk comprano. Sono servizi Go in container
+separati e si parlano con un sottoinsieme di **OpenRTB**. Le transazioni finiscono in
 **MySQL** e si guardano nella **dashboard** Laravel (`http://programmaticadvertising.dashboard.local`). **nginx** è
 l'unico ingresso HTTP.
 
@@ -10,21 +11,24 @@ l'unico ingresso HTTP.
 flowchart LR
     B((Browser)) -->|gazzetta.local| NG[nginx :80]
     B -->|programmaticadvertising.dashboard.local| NG
-    NG -->|/| GZ[gazzetta<br/>Next.js]
-    NG -->|/ads/ad| SSP[ssp<br/>inventory + floor]
+    NG -->|/| GZ[gazzetta<br/>Next.js + CMP]
+    NG -->|/ads/ad, /ads/event| AS[adserver<br/>header bidding]
     NG -->|/dmp/events| DMP[(dmp)]
+    NG -->|/pixel| TD[trading-desk]
     NG -->|FastCGI| DB[dashboard<br/>Laravel + PHP-FPM]
-    SSP -->|bid request OpenRTB| ADX{{ad-exchange<br/>asta entro tmax}}
-    ADX -->|POST /bid| A[dsp-alfa ~3 ms]
-    ADX -->|POST /bid| BE[dsp-beta ~8 ms]
-    ADX -->|POST /bid| L[dsp-lenta 150 ms<br/>fuori tempo]
-    A & BE & L -->|segmenti| DMP
-    A & BE & L -->|campagne| TD[trading-desk]
-    ADX -.->|win notice| A & BE & L
-    A & BE & L -.->|spesa| TD
-    ADX -.->|registro a lotti,<br/>fuori dall'asta| MY[(MySQL)]
+    AS --> SA[ssp-a 10%] & SB[ssp-b 15%] & SC[ssp-c 20%]
+    SA --> XA{{exchange-a<br/>2° prezzo}}
+    SB --> XB{{exchange-b<br/>1° prezzo}}
+    SC --> XC{{exchange-c<br/>2° prezzo}}
+    SX[ssp-x<br/>contraffatta] -.-> XA
+    XA --> A[dsp-alfa] & BE[dsp-beta] & L[dsp-lenta]
+    XB --> A & BE
+    XC --> A & L
+    A & BE & L -->|segmenti, col consenso| DMP
+    A & BE & L -->|campagne, spesa| TD
+    A & BE & L -.->|ads.txt e sellers.json,<br/>ogni 30 s| GZ & SA & XA
+    AS & XA & XB & XC -.->|registro a lotti| MY[(MySQL)]
     DB --> MY
-    DB -->|report campagne| TD
 ```
 
 ## Avvio
@@ -76,15 +80,21 @@ docker compose --profile traffico stop traffico
 - La home mostra i titoli del giorno (presi da gazzetta.it, con link agli articoli originali) e quattro slot:
   leaderboard `top` 728×90 (floor 1,00 €), `box` 300×250 premium (floor 3,00 €), `box2` 300×250 (1,20 €) e, solo su
   schermi stretti, `mobile` 320×50 (0,50 €). Un annuncio che nessuno può vedere non va all'asta.
-- Il browser chiede l'annuncio a `gazzetta.local/ads/ad`: nginx lo gira alla SSP, che avvia l'asta. La creatività
-  vincente è HTML della DSP e viene mostrata in un **iframe `sandbox`**, isolata dalla pagina come nella realtà.
-  Se nessuno supera il floor compare l'**annuncio della casa**.
+- Il browser chiede l'annuncio a `gazzetta.local/ads/ad`: nginx lo gira all'**ad server**, che interroga le tre SSP in
+  parallelo (header bidding) e sceglie il prezzo netto più alto. La creatività vincente è HTML della DSP e viene
+  mostrata in un **iframe `sandbox`**, isolata dalla pagina come nella realtà. Se nessuno supera il floor compare
+  l'**annuncio della casa**.
+- **Banner del consenso** (CMP): finché il lettore non sceglie, gli annunci aspettano. Rifiutando, le SSP non passano id
+  utente e le DSP offrono solo sulla **sezione** della pagina (Calcio, Motori, Tennis…); «Privacy» lo riapre.
+- **Modalità**: header bidding o waterfall, per confrontarle sulla stessa pagina.
+- **Eventi**: sotto ogni annuncio, win → impression (qui parte la fatturazione) → viewable (metà dei pixel per un
+  secondo) → clic. Il clic apre la landing dell'inserzionista, che registra visita e acquisto sul Trading Desk.
 - **Lettore**: scegli un profilo noto alla DMP (u-001 runner e tifoso, u-002 cerca un'auto…), te stesso (un id di
   prima parte nuovo, salvato nel browser) o anonimo. I prezzi cambiano subito.
 - **Clic su un titolo**: il sito manda alla DMP un evento di prima parte (`page_view` della sezione). Il tuo profilo
   impara: dopo un clic su un titolo di motori le campagne di caschi e auto iniziano a offrire per te.
-- **Mostra le aste**: sotto ogni annuncio compaiono le offerte di ogni DSP, i millisecondi, chi vince, chi è in
-  ritardo e quanto si paga. **Nella realtà l'editore non vede le offerte perdenti**: qui è a scopo didattico.
+- **Mostra le aste**: sotto ogni annuncio compaiono le tre SSP (lordo, commissione, netto, id utente e cookie sync) e,
+  dentro ognuna, l'asta del suo exchange: offerte di ogni DSP, deal, millisecondi, chi vince, chi è in ritardo. **Nella realtà l'editore non vede le offerte perdenti**: qui è a scopo didattico.
 
 ### La dashboard
 
@@ -94,6 +104,11 @@ acquisti.
 - **Sala di controllo**: aste, fill rate, ricavo dell'editore, eCPM, spesa degli investitori, latenza p50/p99 rispetto a
   `tmax`, quota di DSP in timeout; impression vinte al minuto per DSP; latenza al minuto; tabelle per DSP e per
   campagna; le ultime transazioni. Si aggiorna ogni 5 secondi.
+- **Editore**: fill rate, ricavo netto, commissioni delle SSP, RPM (ricavo ogni 1000 opportunità) in header bidding e
+  in waterfall, chi vince l'opportunità finale, esiti delle aste interne per SSP.
+- **Investitore**: impression fatturate, viewable, vCPM, CTR, conversioni; per campagna spesa, CPA, ROAS e pacing.
+- **Qualità e filiera**: bot scartati, vendite della SSP contraffatta, ads.txt e sellers.json come li vede la cache di
+  una DSP, richieste rifiutate per motivo e per DSP.
 - **Radiografia di un'asta** (clic su una transazione): ogni offerta nel tempo rispetto al taglio dell'exchange e a
   `tmax`, come si forma il prezzo (secondo prezzo, floor + 0,01 se c'è un solo offerente, primo prezzo), esito di
   ogni DSP.
@@ -106,15 +121,17 @@ riavvio.
 | Attore | Codice | Cosa fa |
 |---|---|---|
 | **Editore** | [`gazzetta/`](gazzetta/app/page.tsx) | Next.js 16. La pagina è renderizzata dal server; gli slot ([`AdSlot`](gazzetta/components/AdSlot.tsx)) chiedono l'asta dal browser. |
-| **SSP** | [`cmd/ssp`](cmd/ssp/main.go) | Inventory di gazzetta.local con formati e floor. Costruisce la bid request OpenRTB, la manda all'exchange, restituisce al sito creatività e dettaglio dell'asta. |
-| **Ad Exchange** | [`cmd/adexchange`](cmd/adexchange/main.go) + [`internal/auction`](internal/auction/auction.go) | Gira la richiesta **in parallelo** alle DSP, taglia a `tmax − 10 ms`, classifica ogni DSP (vince, perde, sotto floor, nessuna offerta, in ritardo, errore), applica secondo o primo prezzo, chiama la win notice. |
+| **Ad server** | [`cmd/adserver`](cmd/adserver/main.go) + [`internal/mediation`](internal/mediation/mediation.go) | Wrapper di header bidding lato server: scarta i bot dichiarati, chiede alle SSP in parallelo (o in cascata), sceglie il netto più alto, raccoglie gli eventi e alla prima impression chiama la `burl`. |
+| **SSP** | [`cmd/ssp`](cmd/ssp/main.go) | Tre istanze (`ssp-a`, `ssp-b`, `ssp-c`) più `ssp-x`, contraffatta. Floor, deal (PMP-SPORT-A, PD-CASCO-B), consenso, id utente e cookie sync, primo nodo della `schain`, `/sellers.json`; trattiene la commissione. |
+| **Ad Exchange** | [`cmd/adexchange`](cmd/adexchange/main.go) + [`internal/auction`](internal/auction/auction.go) | Tre istanze. Gira la richiesta **in parallelo** alle sue DSP, taglia a `tmax − 10 ms`, risolve prima i deal poi l'open market, applica secondo o primo prezzo, aggiunge il suo nodo alla `schain`. |
+| **Filiera** | [`internal/supply`](internal/supply/supply.go) | ads.txt, sellers.json e schain, bot dichiarati (GIVT), SPO; cache dei file pubblici ricaricata fuori dall'asta. |
 | **Registro** | [`internal/ledger`](internal/ledger/ledger.go) | Coda in memoria e scritture **a lotti** su MySQL (200 aste o 250 ms), fuori dal percorso dell'asta. Se MySQL rallenta l'asta non aspetta: i record in eccesso si scartano e si contano (`/stats` → `registro_mysql`). |
-| **DSP** | [`cmd/dsp`](cmd/dsp/main.go) | Tre istanze (`alfa`, `beta`, `lenta`). Segmenti dalla DMP entro 15 ms, campagne dal Trading Desk, offerta più alta se utente e contesto corrispondono, controllo del budget, bid shading −15% al primo prezzo. |
+| **DSP** | [`cmd/dsp`](cmd/dsp/main.go) | Tre istanze (`alfa`, `beta`, `lenta`). Verifica la filiera, segmenti dalla DMP entro 15 ms solo col consenso, campagne dal Trading Desk, deal, frequency cap, pacing, sezioni escluse, bid shading −15% al primo prezzo; spende alla billing notice. |
 | **DMP** | [`cmd/dmp`](cmd/dmp/main.go) | Normalizza eventi first e third party in segmenti (`tifoso-calcio`, `appassionato-motori`, `runner`, `geo-milano`…). Riceve gli eventi dal sito via nginx. |
-| **Trading Desk** | [`cmd/tradingdesk`](cmd/tradingdesk/main.go) | Otto campagne di investitori immaginari (maglie, scarpe, auto, caschi, smartphone, bibita, racchette, banca), con target, CPM e budget. |
-| **Dashboard** | [`dashboard/`](dashboard/app/Support/MarketStats.php) | Laravel 13 su PHP-FPM 8.5. Login per nome utente, KPI e serie dal registro, campagne dal Trading Desk. |
+| **Trading Desk** | [`cmd/tradingdesk`](cmd/tradingdesk/main.go) | Otto campagne di investitori immaginari (maglie, scarpe, auto, caschi, smartphone, bibita, racchette, banca), con target, CPM, budget, deal, cap, pacing e sezioni escluse; riceve i pixel di visita e acquisto e calcola CPA e ROAS. |
+| **Dashboard** | [`dashboard/`](dashboard/app/Support/Lenses.php) | Laravel 13 su PHP-FPM 8.5. Login per nome utente; Sala di controllo dal registro, schede Editore, Investitore e Qualità. |
 | **nginx** | [`nginx/default.conf`](nginx/default.conf) | Un server per dominio; ri-risolve i nomi dei container ogni 10 s, quindi sopravvive alla loro ricreazione. |
-| **Traffico** | [`cmd/publisher`](cmd/publisher/main.go) | Simula lettori noti, sconosciuti e anonimi: una raffica con riepilogo, o un flusso continuo (`RATE`). |
+| **Traffico** | [`cmd/publisher`](cmd/publisher/main.go) | Simula lettori noti, sconosciuti e anonimi, col consenso (`CONSENT_RATE`), bot (`BOT_RATE`) e richieste a ssp-x (`SPOOF_RATE`); poi impression, viewable, clic e acquisti. Una raffica con riepilogo, o un flusso continuo (`RATE`). |
 
 ## Esperimenti
 
@@ -129,7 +146,7 @@ unset LENTA_LATENCY_MS && docker compose up -d --force-recreate dsp-lenta
 ```
 
 La variabile va passata a **entrambi** i comandi: `run` riallinea le dipendenze alla propria configurazione.
-Misura del 9 dicembre 2026, 300 impression, stesso seme:
+Misura del 9 dicembre 2026 sul lab a una sola SSP (prima dell'header bidding), 300 impression, stesso seme:
 
 | `dsp-lenta` | latenza mediana | vendute | ricavo editore | eCPM |
 |---|---|---|---|---|
@@ -164,12 +181,52 @@ curl -s -X POST localhost:8086/campaigns -H 'Content-Type: application/json' -d 
 
 Entro un secondo la DSP la carica; scegli il lettore u-001 e premi «Nuova asta».
 
+### 5. Header bidding contro waterfall
+
+```bash
+MODE=header_bidding docker compose --profile simulazione run --rm publisher
+docker compose restart dsp-alfa dsp-beta dsp-lenta      # azzera i frequency cap
+MODE=waterfall docker compose --profile simulazione run --rm publisher
+```
+
+Misura del 10 dicembre 2026, 300 richieste, seme 42: header bidding 85% vendute, 0,654 € netti, eCPM 2,56 €; waterfall
+0,384 €, eCPM 1,50 €. La cascata si ferma alla prima SSP che vende anche se più in basso c'era di meglio; ssp-b vince
+spesso perché il suo exchange è al primo prezzo.
+
+### 6. Consenso
+
+`CONSENT_RATE=60` contro 100: senza consenso niente segmenti, solo contesto. Misurato −8% di ricavo (riavvia le DSP
+fra i due giri: lo stato dei frequency cap altera il confronto).
+
+### 7. Misurazione
+
+Nel riepilogo del simulatore la riga «dopo la vittoria» conta impression, misurabili, viewable, clic, visite e acquisti;
+la tabella del Trading Desk mostra CPA, ROAS e ritmo del pacing. Le impression fatturate coincidono in DSP, ad server,
+`ad_events` e Trading Desk (255 e 0,7981 € nella misura del 10 dicembre). Il ROAS a tre cifre è un artefatto: ordine
+da 60 € contro una spesa di centesimi.
+
+### 8. Filiera e contraffazione
+
+```bash
+curl -s http://gazzetta.local/ads.txt
+curl -s localhost:8080/sellers.json
+SUPPLY_CHECK=0 SPO=0 docker compose up -d dsp-alfa dsp-beta dsp-lenta   # controprova
+docker compose --profile simulazione run --rm publisher
+docker compose up -d dsp-alfa dsp-beta dsp-lenta                        # verifica di nuovo attiva
+```
+
+Con la verifica attiva ssp-x vende 0 richieste su 15; senza, 14. La SPO fa rinunciare alfa e lenta al percorso di ssp-c,
+rivenditore: qui ssp-c perdeva comunque la finale, quindi il ricavo dell'editore non cambia. Brand suitability: Corri
+Veloce esclude la sezione motori; con u-007 su motori, quando cmp-auto arriva al cap alfa non offre invece di passare a
+cmp-scarpe.
+
 ## Porte
 
 | Servizio | Indirizzo |
 |---|---|
 | nginx | `127.0.0.1:80` e `[::1]:80` (i due domini) |
-| SSP / Ad Exchange | `127.0.0.1:8081` / `127.0.0.1:8080` (`/stats`) |
+| Ad server | `127.0.0.1:8082` (`/ad`, `/event`, `/stats`) |
+| ssp-a / exchange-a, -b, -c | `127.0.0.1:8081` / `127.0.0.1:8080`, `:8083`, `:8084` (`/stats`, `/sellers.json`) |
 | DMP / Trading Desk | `127.0.0.1:8085` / `127.0.0.1:8086` |
 | MySQL | `127.0.0.1:3307`, database `programmatic`, utente `lab` |
 
@@ -184,15 +241,13 @@ I test Go girano anche a ogni `docker compose build`.
 
 ## Semplificazioni volute
 
-È un laboratorio didattico, non un exchange di produzione: una sola impression per richiesta, nessuna PMP né deal ID,
-nessun cookie syncing (la DMP usa direttamente l'id di prima parte del sito), nessuna gestione del consenso, campagne e
-spesa del Trading Desk tenute in memoria e riallineate ogni secondo (una DSP può sforare di poche impression).
-
-La vittoria è usata come evento di spesa: la creatività viene mostrata nel browser ma non c'è verifica di viewability,
-notifiche di fatturazione `burl`, filtraggio IVT o validazione ads.txt/sellers.json/schain. I risultati simulati
-non dimostrano conformità OpenRTB completa né performance commerciali. Vedi
-[dal bid alla conversione](../docs/09-dalla-campagna-alla-misurazione.md) e
-[controlli di filiera](../docs/10-supply-chain-e-qualita.md) per ciò che manca intenzionalmente.
+È un laboratorio didattico, non un ad tech di produzione: una sola impression per richiesta; consenso come stringa
+didattica (`lab-tcf-v1:1|0`), non una TC string TCF; viewability misurata nel browser del lab e simulata dal
+simulatore; GIVT con un elenco di parole nel user agent (nessun SIVT); ads.txt e sellers.json senza firme né
+certificazioni; campagne, budget, frequency cap e spesa del Trading Desk tenuti in memoria e riallineati ogni secondo
+(una DSP può sforare di poche impression). I risultati simulati non dimostrano conformità OpenRTB completa né
+performance commerciali. Vedi [dal bid alla conversione](../docs/09-dalla-campagna-alla-misurazione.md) e
+[controlli di filiera](../docs/10-supply-chain-e-qualita.md).
 
 I titoli del sito vengono da [gazzetta.it](https://www.gazzetta.it/) con link agli originali; Gazzetta Locale non è
 affiliata e non riproduce testi, foto o marchi.

@@ -891,7 +891,7 @@ Avviare il repository, osservare le aste e sperimentare con i servizi.
 
 ### 9.1 Architettura e avvio
 
-Il repository [wilsonmetup/programmatic-advertising-explained](https://github.com/wilsonmetup/programmatic-advertising-explained) usa Next.js per Gazzetta Locale, Go per SSP, Exchange, DSP Alfa/Beta/Lenta, DMP e Trading Desk, Laravel per dashboard, MySQL per registro e nginx come ingresso HTTP. Docker Compose collega i servizi. Ritardi artificiali: Alfa 3 ms, Beta 8 ms, Lenta 150 ms.
+Il repository [wilsonmetup/programmatic-advertising-explained](https://github.com/wilsonmetup/programmatic-advertising-explained) usa Next.js per Gazzetta Locale, Go per ad server, tre SSP, tre Exchange, DSP Alfa/Beta/Lenta, DMP e Trading Desk, Laravel per dashboard, MySQL per registro e nginx come ingresso HTTP. Docker Compose collega i servizi. Ritardi artificiali: Alfa 3 ms, Beta 8 ms, Lenta 150 ms.
 
 ```bash
 git clone https://github.com/wilsonmetup/programmatic-advertising-explained.git
@@ -912,13 +912,13 @@ Prima dell’avvio configura .env: MYSQL\_PASSWORD, MYSQL\_ROOT\_PASSWORD, APP\_
 ::1 programmaticadvertising.dashboard.local
 ```
 
-Apri i due domini HTTP. Porte locali: Exchange 8080, SSP 8081, DMP 8085, Trading Desk 8086, MySQL 3307. Se cambi password MySQL dopo la creazione del volume, aggiorna anche l’account nel DB; non cancellare il volume se vuoi conservare dati.
+Apri i due domini HTTP. Porte locali: ad server 8082, exchange-a 8080, exchange-b 8083, exchange-c 8084, ssp-a 8081 (ssp-b, ssp-c e la contraffatta ssp-x solo nella rete Docker), DMP 8085, Trading Desk 8086, MySQL 3307. Se cambi password MySQL dopo la creazione del volume, aggiorna anche l’account nel DB; non cancellare il volume se vuoi conservare dati.
 
 ### 9.2 Percorso di una richiesta
 
-AdSlot.tsx → nginx → SSP → Exchange ⇄ 3 DSP
+AdSlot.tsx → nginx → ad server → 3 SSP → 3 Exchange ⇄ DSP
 
-Il browser chiama `/ads/ad?site=gazzetta.local&slot=box&user=u-001`. La SSP costruisce OpenRTB e invia POST /openrtb2/auction. L’Exchange chiama POST /bid su ogni DSP. La DSP recupera segmenti DMP entro 15 ms e usa campagne caricate dal Trading Desk ogni secondo. Il motore Collect/Resolve sceglie il vincitore, invia win notice asincrona e registra l’asta. La SSP restituisce HTML, mostrato in un iframe sandbox. Se invenduta, House Ad.
+Il browser chiama `/ads/ad?site=gazzetta.local&slot=box&user=u-001&section=calcio`, con `consent=0` se il lettore rifiuta il banner. nginx la gira all’**ad server** dell’editore, un wrapper di header bidding lato server (come Prebid Server): interroga ssp-a, ssp-b e ssp-c in parallelo entro 160 ms (`HB_TIMEOUT_MS`). Ogni SSP costruisce la sua bid request OpenRTB (floor, deal, `source.tid` comune, primo nodo di `schain`) e la porta al proprio exchange: exchange-a al secondo prezzo con Alfa, Beta e Lenta; exchange-b al primo prezzo con Alfa e Beta; exchange-c al secondo prezzo con Alfa e Lenta. Tre aste interne, una sola opportunità: l’ad server confronta i prezzi **netti** dopo la commissione di ogni SSP (10%, 15%, 20%) e sceglie. La fatturazione (`burl`) parte quando il browser segnala l’impression, non alla vittoria. Se nessuno vende, House Ad. Con `mode=waterfall` le SSP sono interrogate in fila (`WATERFALL_ORDER`) e ci si ferma alla prima che vende. La creatività vincente è HTML della DSP, mostrato in un iframe sandbox.
 
 | Slot | Formato | Floor |
 | --- | --- | --- |
@@ -929,14 +929,14 @@ Il browser chiama `/ads/ad?site=gazzetta.local&slot=box&user=u-001`. La SSP cost
 
 **Esercizio pratico — Asta di Gazzetta Locale**
 
-Scenario: Profilo iniziale u-001, box premium, floor 3 €, Second Price, Lenta a 150 ms: Alfa può offrire 4,56 € per cmp-maglie; Beta non ha campagne compatibili sopra floor; Lenta esclusa. Alfa paga 3,01 €.
+Scenario: Lettore u-001, box premium (floor 3 €), sezione calcio, header bidding. exchange-a (secondo prezzo, deal PMP-SPORT-A) chiude a 3,51 €; exchange-b (primo prezzo) a 3,88 €; exchange-c non vende. Netti dopo la commissione: ssp-a 3,51 × 0,90 = 3,16 €; ssp-b 3,88 × 0,85 = 3,30 €. Vince ssp-b.
 
-**Prova:** Ripeti con lettore anonimo, mantenendo le condizioni iniziali.
+**Prova:** In waterfall, con ordine ssp-a, ssp-b, ssp-c, chi vende e a quale netto?
 
 <details>
 <summary>Soluzione</summary>
 
-Alfa offre al massimo 2,88 € solo contestualmente; Beta non raggiunge il floor; Lenta è fuori tempo. House Ad. Se Lenta risponde in tempo, Racchette Ace può offrire 3,84 €.
+ssp-a a 3,16 €: la cascata si ferma alla prima SSP che vende e lascia sul tavolo 0,14 € CPM. Misurato sul lab il 10 dicembre 2026.
 
 </details>
 
@@ -951,13 +951,13 @@ curl -s http://localhost:8086/report
 curl -s -X POST http://localhost:8085/events -H 'Content-Type: application/json' -d '[{"user_id":"u-001","source":"first-party","kind":"page_view","value":"motori"}]'
 ```
 
-Il nuovo evento aggiunge appassionato-motori. Per osservare il profilo anonimo usa user vuoto. Il lab non implementa consenso reale.
+Il nuovo evento aggiunge appassionato-motori. Per osservare il profilo anonimo usa user vuoto. Senza consenso (banner CMP di Gazzetta, o `consent=0`) le SSP non passano id utente: le DSP non chiedono segmenti alla DMP e offrono solo sul contesto della pagina (sezione). Ogni SSP assegna un suo id al lettore; il cookie sync con le DSP riesce al 100%, 70% e 40% (`SYNC_RATE` di ssp-a, ssp-b, ssp-c).
 
 ### 9.4 Esperimenti: latenza, floor, primo prezzo
 
 ```bash
-curl -s 'http://localhost:8081/ad?site=gazzetta.local&slot=box&user=u-001'
-curl -s 'http://localhost:8081/ad?site=gazzetta.local&slot=box&user='
+curl -s 'http://localhost:8082/ad?site=gazzetta.local&slot=box&user=u-001&section=calcio'
+curl -s 'http://localhost:8082/ad?site=gazzetta.local&slot=box&user=&consent=0'
 docker compose --profile simulazione run --rm publisher
 export LENTA_LATENCY_MS=5
 docker compose up -d --force-recreate dsp-lenta
@@ -971,7 +971,7 @@ unset AUCTION_TYPE
 docker compose up -d --force-recreate ad-exchange
 ```
 
-Comandi per shell Bash compatibile. Le variabili devono restare disponibili durante i comandi Compose pertinenti. Benchmark riportato dall’autore il 9 dicembre 2026: 300 richieste, concorrenza 16, stesso seme. Lenta 150 ms: mediana ~92 ms, vendute 85%, ricavo 0,42 €, eCPM 1,65 €. Lenta 5 ms: ~9 ms, 100%, 0,86 €, 2,88 €. Non misurato da noi; risultati variabili.
+Comandi per shell Bash compatibile. Le variabili devono restare disponibili durante i comandi Compose pertinenti. Benchmark del 9 dicembre 2026, sul lab a una sola SSP (prima dell’header bidding): 300 richieste, concorrenza 16, stesso seme. Lenta 150 ms: mediana ~92 ms, vendute 85%, ricavo 0,42 €, eCPM 1,65 €. Lenta 5 ms: ~9 ms, 100%, 0,86 €, 2,88 €. Non misurato da noi; risultati variabili.
 
 **Esercizio pratico — Benchmark documentato**
 
@@ -1009,16 +1009,18 @@ curl -s http://localhost:8080/stats
 docker compose logs -f ad-exchange
 ```
 
-Il traffico continuo predefinito è 5 richieste/s. La dashboard mostra aste, fill rate, ricavo, eCPM, p50/p99, timeout, transazioni e report campagne. Esiti: won, lost, below\_floor, no\_bid, late, error. HTTP 204 non è timeout. La dashboard mostra anche offerte perdenti per finalità didattiche.
+Il traffico continuo predefinito è 5 richieste/s. La dashboard ha quattro schede: Sala di controllo (aste interne, fill rate, ricavo, eCPM, p50/p99, timeout, transazioni, report campagne), Editore (fill, ricavo netto, commissioni SSP, RPM header bidding contro waterfall, vincitori per SSP), Investitore (impression fatturate, viewable, vCPM, CTR, conversioni, pacing per campagna), Qualità e filiera (bot scartati, SSP contraffatta, ads.txt e sellers.json nella cache delle DSP, rifiuti per motivo). Esiti: won, lost, below\_floor, no\_bid, late, error. HTTP 204 non è timeout. La dashboard mostra anche offerte perdenti per finalità didattiche.
 
 ### 9.6 MySQL, test e lettura dei KPI
 
-Tabelle auctions e auction\_bids collegate logicamente da request\_id. La dashboard MarketStats.php calcola ricavo = somma clearing\_price / 1000; fill rate = vendute / aste; eCPM = ricavo / vendute × 1000. Sono aste vinte, non impression verificate.
+Tabelle: `auctions` e `auction_bids` (aste interne di ogni exchange, con `tid`, `exchange` e `deal_id`), `ad_decisions` e `ad_decision_ssps` (decisione dell’ad server ed esito di ogni SSP, per `tid`), `ad_events` (imp, view, click: una riga per tipo e per `tid`). Con le decisioni presenti, la dashboard calcola i KPI dell’editore da `ad_decisions`: ricavo = somma dei netti / 1000; fill rate = vendute / opportunità; eCPM = ricavo / vendute × 1000. La spesa degli investitori parte dall’impression (billing notice), non dalla vittoria.
 
 ```bash
 docker compose exec mysql mysql -u lab -p programmatic
 SELECT request_id,slot,winner_dsp,clearing_price,latency_ms FROM auctions ORDER BY created_at DESC LIMIT 20;
 SELECT dsp,COUNT(*) AS richieste,100.0*SUM(outcome='late')/COUNT(*) AS timeout_pct FROM auction_bids GROUP BY dsp;
+SELECT ssp,status,COUNT(*) FROM ad_decision_ssps GROUP BY ssp,status;
+SELECT type,COUNT(*),SUM(measurable) FROM ad_events GROUP BY type;
 ```
 
 ```bash
@@ -1029,13 +1031,47 @@ go test -race ./...
 docker run --rm -v "$PWD":/src -w /src golang:1.27-alpine go test ./...
 ```
 
-I test presenti verificano First/Second Price, unico offerente, floor, parità, timeout, No Bid e classificazione degli errori. Non abbiamo eseguito i test o i container.
+I test verificano First/Second Price, unico offerente, floor, parità, timeout, No Bid, deal PMP e preferred, header bidding e waterfall, consenso, frequency cap, pacing, eventi e verifiche di filiera; ogni regola ha una mutazione che li fa fallire. Test e container verificati il 10 dicembre 2026 (`go test -race` richiede CGO: nel container alpine gira senza).
 
 ### 9.7 Mappa dei file e limiti di produzione
 
-Leggi `lab/cmd/ssp/main.go` (inventory), `cmd/adexchange/main.go` (orchestrazione), `internal/auction/auction.go` (regole), `cmd/dsp/main.go` (prezzo), `cmd/dmp/main.go` (segmenti), `cmd/tradingdesk/main.go` (campagne), `internal/ledger/ledger.go` (persistenza), `internal/httpx/httpx.go` (HTTP), `internal/openrtb/openrtb.go` (tipi), `gazzetta/components/AdSlot.tsx` (rendering), `dashboard/app/Support/MarketStats.php` (KPI).
+Leggi `lab/cmd/ssp/main.go` (inventory), `cmd/adexchange/main.go` (orchestrazione), `internal/auction/auction.go` (regole), `cmd/dsp/main.go` (prezzo), `cmd/dmp/main.go` (segmenti), `cmd/tradingdesk/main.go` (campagne), `internal/ledger/ledger.go` (persistenza), `internal/httpx/httpx.go` (HTTP), `internal/openrtb/openrtb.go` (tipi), `gazzetta/components/AdSlot.tsx` (rendering), `dashboard/app/Support/MarketStats.php` (KPI), `cmd/adserver/main.go` (header bidding ed eventi), `internal/mediation/mediation.go` (header bidding e waterfall), `internal/supply/supply.go` (ads.txt, sellers.json, schain, GIVT, SPO), `cmd/publisher/` (simulatore), `dashboard/app/Support/Lenses.php` (schede Editore, Investitore, Qualità).
 
-Il lab non implementa PMP, deal ID, header bidding multi-SSP, CMP, cookie syncing, frequency cap, pacing avanzato, ML, viewability, conversioni, IVT, verifiche ads.txt/sellers.json/schain o billing notice. Usa vittoria come spesa; budget e profili in memoria; possibile perdita di record. Per produzione: budget atomico distribuito, eventi persistenti e idempotenti, privacy, autenticazione, precisione monetaria, timeout rigorosi (time.Sleep non coopera con cancellazione), misurazione e osservabilità. Estendere progressivamente questi componenti costituisce un ottimo esercizio.
+Il lab implementa header bidding server-side con tre SSP, PMP e preferred deal, CMP con consenso, cookie sync parziale, frequency cap, pacing even, eventi win/impression/viewable/clic con billing notice, pixel di visita e acquisto, ads.txt/sellers.json/schain, filtro GIVT, SPO e brand suitability. Restano semplificazioni volute: consenso come stringa didattica (non TCF), viewability misurata solo nel browser del lab e simulata dal simulatore, GIVT con un elenco di parole (nessun SIVT), file di filiera senza firme, nessun ML, budget e profili in memoria, possibile perdita di record. Per produzione: budget atomico distribuito, eventi persistenti e idempotenti, privacy, autenticazione, precisione monetaria, timeout rigorosi (time.Sleep non coopera con cancellazione), misurazione e osservabilità. Estendere progressivamente questi componenti costituisce un ottimo esercizio.
+
+### 9.8 Le lezioni 4–7 nel laboratorio
+
+| Lezione | Nel lab | Dove si vede |
+| --- | --- | --- |
+| 4 — Header bidding e multi-SSP | ad server, tre SSP, tre exchange (exchange-b al primo prezzo), deal PMP-SPORT-A e PD-CASCO-B, waterfall | «Mostra le aste» su Gazzetta (aste interne per SSP), scheda Editore |
+| 5 — Dati e targeting | banner CMP, consenso nella bid request, id per SSP e cookie sync, targeting per sezione, frequency cap | pannello delle aste (id utente, sincronizzato), `CONSENT_RATE` |
+| 6 — KPI e misurazione | eventi win, impression, viewable, clic; fatturazione all’impression; pixel di visita e acquisto; pacing even | riga degli eventi sotto ogni annuncio, landing, scheda Investitore |
+| 7 — Qualità e filiera | ads.txt, sellers.json, schain, GIVT, ssp-x contraffatta, SPO, brand suitability | scheda Qualità e filiera, `/stats` e `/supply` delle DSP |
+
+```bash
+docker compose --profile simulazione run --rm publisher                      # header bidding, 5% bot, 5% ssp-x
+MODE=waterfall docker compose --profile simulazione run --rm publisher
+CONSENT_RATE=60 docker compose --profile simulazione run --rm publisher
+docker compose restart dsp-alfa dsp-beta dsp-lenta                           # azzera i frequency cap fra due giri
+SUPPLY_CHECK=0 SPO=0 docker compose up -d dsp-alfa dsp-beta dsp-lenta        # controprova; poi rilancia senza variabili
+curl -s http://gazzetta.local/ads.txt
+curl -s http://localhost:8080/sellers.json
+```
+
+Misure del 10 dicembre 2026, 300 richieste, seme 42: header bidding 85% vendute e 0,654 € netti contro 0,384 € in waterfall; consenso al 60% −8% di ricavo; 62% di impression viewable; 13 bot scartati prima dell’asta; ssp-x vende 0 richieste su 15 con la verifica attiva, 14 su 15 senza.
+
+**Esercizio pratico — SSP contraffatta**
+
+Scenario: Il simulatore manda il 5% delle richieste a ssp-x, che nel suo sellers.json si dichiara PUBLISHER di gazzetta.local. Con la verifica attiva vende 0 su 15; con `SUPPLY_CHECK=0 SPO=0` 14 su 15.
+
+**Prova:** Perché il sellers.json di ssp-x non basta a vendere?
+
+<details>
+<summary>Soluzione</summary>
+
+L’autorizzazione la dà l’editore in ads.txt: sellers.json dice chi è il venditore secondo il sistema che lo pubblica, non se l’editore lo ha autorizzato. ssp-x non compare in gazzetta.local/ads.txt e la DSP rifiuta con «non_autorizzato».
+
+</details>
 
 ### Verifica della lezione 9
 
@@ -1070,6 +1106,16 @@ Il lab non implementa PMP, deal ID, header bidding multi-SSP, CMP, cookie syncin
 - A. Sì
 - B. No
 
+**7. Chi sceglie fra le tre SSP in header bidding?**
+
+- A. L’ad server dell’editore
+- B. exchange-a
+
+**8. Una SSP si dichiara PUBLISHER di gazzetta.local nel suo sellers.json ma non compare in ads.txt. Che cosa fa la DSP?**
+
+- A. Offre
+- B. Non offre
+
 ---
 
 ## Esame finale
@@ -1086,8 +1132,8 @@ Le domande delle nove verifiche costituiscono il ripasso complessivo. Rispondi s
 | 6 | 5 | |
 | 7 | 5 | |
 | 8 | 5 | |
-| 9 | 6 | |
-| Totale | 37 | |
+| 9 | 8 | |
+| Totale | 39 | |
 
 ## Soluzioni
 
@@ -1152,8 +1198,10 @@ Le domande delle nove verifiche costituiscono il ripasso complessivo. Rispondi s
 2. **A — AUCTION_TYPE=1**. AUCTION_TYPE.
 3. **B — No**. Usa regole.
 4. **B — auction_bids**. auction_bids.
-5. **B — No**. Il lab usa la vittoria come proxy di spesa.
+5. **B — No**. il lab fattura all’impression e misura la viewability a parte (50% dei pixel per almeno 1 secondo).
 6. **B — No**. Mancano controlli e garanzie di produzione.
+7. **A — L’ad server dell’editore**. L’ad server confronta i netti delle tre aste interne e sceglie.
+8. **B — Non offre**. Conta l’autorizzazione dell’editore in ads.txt: rifiuto «non_autorizzato».
 
 ## Glossario
 
