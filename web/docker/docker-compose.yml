@@ -1,0 +1,13 @@
+services:
+
+    nginx:
+        container_name: nginx
+        image: nginx:1.27
+        environment:
+            - ENABLE_LOG=0
+        volumes:
+            - ./config/nginx.conf:/etc/nginx/nginx.conf
+            - ./config/programmatic-advertising.conf:/etc/nginx/sites-enabled/programmatic-advertising.conf
+            - ../html/:/var/www:ro
+        ports:
+            - "80:80"
