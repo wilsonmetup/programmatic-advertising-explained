@@ -1,8 +1,11 @@
-:root{--rosa:#f4c9d6;--rosa-forte:#c2255c;--ink:#16161a;--ink2:#55555f;--line:#e3e3e8;--alfa:#257de0;--beta:#f47230;--lenta:#00b894}
+:root{--rosa:#f4c9d6;--rosa-forte:#c2255c;--ink:#16161a;--ink2:#55555f;--line:#e3e3e8;--alfa:#257de0;--beta:#f47230;--lenta:#00b894;--ssp-a:#e8b4c8;--ssp-b:#f6d365;--ssp-c:#9ad0ec}
 *{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#fff}
 a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}:focus-visible{outline:2px solid var(--rosa-forte);outline-offset:2px}
 .mast{border-bottom:3px double var(--ink);text-align:center;padding:18px 16px 10px;background:linear-gradient(var(--rosa),#fff)}
 .mast h1{font:900 clamp(34px,6vw,52px)/1 Georgia,serif;margin:0}.mast p{margin:4px 0 0}
+.sections{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font:600 14px system-ui}.sections a{color:var(--ink);text-decoration:none;padding:2px 0;border-bottom:2px solid transparent}.sections a[aria-current="page"]{border-color:var(--rosa-forte);color:var(--rosa-forte)}
+.cmp{position:fixed;left:16px;right:16px;bottom:16px;max-width:760px;margin:auto;background:#fff;border:2px solid var(--ink);box-shadow:0 8px 30px rgba(0,0,0,.18);padding:14px 16px;display:flex;gap:16px;align-items:flex-end;z-index:20;font-size:14px}.cmp p{margin:4px 0 0;color:var(--ink2)}.cmp-actions{display:flex;gap:8px;flex-shrink:0}
+@media(max-width:640px){.cmp{flex-direction:column;align-items:stretch}}
 .bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;max-width:1160px;margin:auto;padding:8px 16px;font-size:14px}
 .bar-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.bar select{font:inherit;padding:4px 6px;max-width:260px}
 .ghost{font:600 13px system-ui;border:1px solid var(--line);background:#fff;padding:6px 10px;cursor:pointer}
@@ -15,13 +18,17 @@ a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}:focus-vi
 .grid .lead h3{font:800 30px/1.12 Georgia,serif}
 .tag{font:700 11px/1 system-ui;letter-spacing:.06em;text-transform:uppercase;color:var(--rosa-forte)}
 aside{display:flex;flex-direction:column;gap:8px}
-.slot{margin:0 auto 8px;max-width:100%}.slot-box{display:flex;align-items:center;justify-content:center;background:repeating-linear-gradient(45deg,#fafafa 0 8px,#f1f1f4 8px 16px);overflow:hidden}
+.slot{margin:0 auto 8px;max-width:100%}.slot-box{display:flex;align-items:center;justify-content:center;background:repeating-linear-gradient(45deg,#fafafa 0 8px,#f1f1f4 8px 16px);overflow:hidden;position:relative}
+.ad-click{position:absolute;inset:0;cursor:pointer}.auction .events{margin-top:4px;color:#b9b9c4}
+.landing{max-width:720px;margin:48px auto;padding:24px;border-top:8px solid;font-size:16px}.landing h1{font:800 34px/1.15 Georgia,serif;margin:6px 0 14px}.landing-kicker{font:600 12px system-ui;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2)}.landing-done{font-weight:700;color:#166534}
 .slot-wait{font:12px ui-monospace,monospace;color:var(--ink2)}.slot-cap{font:11px system-ui;color:var(--ink2);text-transform:uppercase;letter-spacing:.05em;margin-top:2px}
 .auction{background:var(--ink);color:#e9e9ee;font:12px/1.5 ui-monospace,monospace;padding:10px;margin-top:4px}
-.auction .row{display:grid;grid-template-columns:52px 1fr 64px 64px 84px;gap:6px;align-items:center}
+.auction .row{display:grid;grid-template-columns:44px minmax(24px,1fr) 52px 58px 72px;gap:5px;align-items:center}.auction .row>span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .auction .row.won{color:#fff;font-weight:700}.auction .row.late,.auction .row.error{color:#ff9b9b}
 .auction .pbar{height:8px;background:#2c2c33;display:block}.auction .pbar i{display:block;height:100%}
 .auction .num{text-align:right;font-variant-numeric:tabular-nums}.auction-foot{margin-top:6px;color:#fff}.auction-foot b{color:#fff}
+.auction .ssp{border-top:1px solid #33333b;padding-top:4px;margin-top:4px}.auction .ssp>.row{font-weight:700}.auction .row.not_asked,.auction .row.no_fill{color:#8a8a96}
+.auction .fee{color:#b9b9c4;padding-left:49px}.auction .inner{margin:2px 0 2px 6px;padding-left:6px;border-left:2px solid #3a3a44;font-size:11px}.auction .inner .row{grid-template-columns:40px minmax(16px,1fr) 50px 54px 66px;gap:4px}.auction .inner-head{color:#b9b9c4}
 .foot{max-width:1160px;margin:0 auto 80px;padding:12px 16px;border-top:1px solid var(--line);font-size:13px;color:var(--ink2)}
 .foot a{text-decoration:underline}
 .sticky{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:center;padding:4px 0 0}

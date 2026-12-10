@@ -1,10 +1,10 @@
 "use client";
-// Barra del laboratorio: lettore simulato, interruttore «Mostra le aste», nuova asta.
+// Barra del laboratorio: lettore simulato, consenso, header bidding o waterfall, interruttore «Mostra le aste», nuova asta.
 
-import { READERS, useAds } from "./AdsContext";
+import { type Mode, READERS, useAds } from "./AdsContext";
 
 export default function Controls({ today }: { today: string }) {
-  const { reader, ownId, setReader, showAuctions, setShowAuctions, rerun } = useAds();
+  const { reader, consent, setConsent, mode, setMode, ownId, setReader, showAuctions, setShowAuctions, rerun } = useAds();
   return (
     <div className="bar">
       <span>{today}</span>
@@ -20,6 +20,16 @@ export default function Controls({ today }: { today: string }) {
             ))}
           </select>
         </label>
+        <label>
+          Ad server{" "}
+          <select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
+            <option value="header_bidding">header bidding (3 SSP in parallelo)</option>
+            <option value="waterfall">waterfall (una SSP alla volta)</option>
+          </select>
+        </label>
+        <button type="button" className="ghost" onClick={() => setConsent(null)} title="Riapri la CMP">
+          Privacy: {consent === "granted" ? "consenso dato" : consent === "denied" ? "consenso negato" : "da scegliere"}
+        </button>
         <button type="button" className="ghost" onClick={rerun}>
           Nuova asta
         </button>

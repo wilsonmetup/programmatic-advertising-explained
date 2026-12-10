@@ -1,5 +1,5 @@
 "use client";
-// Stato condiviso dagli slot: chi è il lettore simulato, se mostrare le aste, quando rifarle.
+// Stato condiviso dagli slot: lettore simulato, consenso della CMP, sezione della pagina, modalità dell'ad server, pannello aste.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
@@ -13,8 +13,16 @@ export const READERS: { id: string; label: string }[] = [
   { id: "", label: "anonimo (nessun id)" },
 ];
 
+export type Mode = "header_bidding" | "waterfall";
+export type Consent = "granted" | "denied" | null;
+
 type Ctx = {
   reader: string;
+  section: string;
+  consent: Consent;
+  setConsent: (c: Consent) => void;
+  mode: Mode;
+  setMode: (m: Mode) => void;
   ownId: string;
   setReader: (id: string) => void;
   showAuctions: boolean;
@@ -32,10 +40,12 @@ export function useAds(): Ctx {
   return c;
 }
 
-export function AdsProvider({ children }: { children: React.ReactNode }) {
+export function AdsProvider({ section, children }: { section: string; children: React.ReactNode }) {
   const [ownId, setOwnId] = useState("");
   const [reader, setReaderState] = useState<string | null>(null);
+  const [consent, setConsentState] = useState<Consent>(null);
   const [showAuctions, setShowAuctionsState] = useState(false);
+  const [mode, setModeState] = useState<Mode>("header_bidding");
   const [round, setRound] = useState(0);
 
   useEffect(() => {
@@ -46,35 +56,50 @@ export function AdsProvider({ children }: { children: React.ReactNode }) {
     }
     setOwnId(id);
     setReaderState(localStorage.getItem("gz_reader") ?? id);
+    const c = localStorage.getItem("gz_consent");
+    setConsentState(c === "granted" || c === "denied" ? c : null);
     setShowAuctionsState(localStorage.getItem("gz_show") === "1");
+    setModeState(localStorage.getItem("gz_mode") === "waterfall" ? "waterfall" : "header_bidding");
   }, []);
 
   const setReader = useCallback((id: string) => {
     localStorage.setItem("gz_reader", id);
     setReaderState(id);
   }, []);
+  const setConsent = useCallback((c: Consent) => {
+    if (c) localStorage.setItem("gz_consent", c);
+    else localStorage.removeItem("gz_consent");
+    setConsentState(c);
+  }, []);
   const setShowAuctions = useCallback((v: boolean) => {
     localStorage.setItem("gz_show", v ? "1" : "0");
     setShowAuctionsState(v);
   }, []);
+  const setMode = useCallback((m: Mode) => {
+    localStorage.setItem("gz_mode", m);
+    setModeState(m);
+  }, []);
   const rerun = useCallback(() => setRound((r) => r + 1), []);
   const trackInterest = useCallback(
-    (section: string) => {
-      if (!reader) return;
-      const body = JSON.stringify([{ user_id: reader, source: "first-party", kind: "page_view", value: section }]);
+    (s: string) => {
+      if (!reader || consent !== "granted") return;
+      const body = JSON.stringify([{ user_id: reader, source: "first-party", kind: "page_view", value: s }]);
       navigator.sendBeacon?.("/dmp/events", new Blob([body], { type: "application/json" }));
     },
-    [reader],
+    [reader, consent],
   );
 
   const value = useMemo(
-    () => ({ reader: reader ?? "", ownId, setReader, showAuctions, setShowAuctions, round, rerun, trackInterest }),
-    [reader, ownId, setReader, showAuctions, setShowAuctions, round, rerun, trackInterest],
+    () => ({
+      reader: reader ?? "", section, consent, setConsent, mode, setMode, ownId, setReader,
+      showAuctions, setShowAuctions, round, rerun, trackInterest,
+    }),
+    [reader, section, consent, setConsent, mode, setMode, ownId, setReader, showAuctions, setShowAuctions, round, rerun, trackInterest],
   );
   return <AdsCtx.Provider value={value}>{children}</AdsCtx.Provider>;
 }
 
 export function useReady(): boolean {
-  const { ownId } = useAds();
-  return ownId !== "";
+  const { ownId, consent } = useAds();
+  return ownId !== "" && consent !== null;
 }

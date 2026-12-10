@@ -1,0 +1,5 @@
+# ads.txt di gazzetta.local: chi può vendere questi spazi (dominio del sistema, ID account dell'editore, relazione)
+ssp-a.example, pub-gz-a, DIRECT
+ssp-b.example, pub-gz-b, DIRECT
+ssp-c.example, res-77, RESELLER
+contact=adops@gazzetta.local
