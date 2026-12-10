@@ -1,4 +1,4 @@
-// Publisher: simula utenti che aprono pagine degli editori, poi stampa esiti, prezzi e latenze delle aste.
+// Publisher: simula lettori (e qualche bot) sulle pagine dell'editore e una SSP che lo contraffà, poi stampa esiti, prezzi netti, latenze e scarti di filiera.
 package main
 
 import (
@@ -18,6 +18,11 @@ import (
 )
 
 type adResult struct {
+	ID        string  `json:"id"`
+	Filtrato  string  `json:"filtrato"`
+	Modalita  string  `json:"modalita"`
+	SSP       string  `json:"ssp"`
+	NettoCPM  float64 `json:"netto_cpm"`
 	Venduto   bool    `json:"venduto"`
 	Sito      string  `json:"sito"`
 	Slot      string  `json:"slot"`
@@ -35,28 +40,44 @@ var pages = []struct{ site, slot string }{
 	{"gazzetta.local", "top"}, {"gazzetta.local", "box"}, {"gazzetta.local", "box2"}, {"gazzetta.local", "mobile"},
 }
 
+var sections = []string{"", "", "calcio", "motori", "tennis", "ciclismo", "basket"}
+
+const (
+	humanUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) Gazzetta lab"
+	botUA   = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+)
+
 var users = []string{"u-001", "u-002", "u-003", "u-004", "u-005", "u-006", "u-007", "u-sconosciuto-1", "u-sconosciuto-2", ""}
 
 func main() {
-	ssp := httpx.Env("SSP_URL", "http://localhost:8081")
+	ssp := httpx.Env("AD_URL", httpx.Env("SSP_URL", "http://localhost:8081"))
+	mode := httpx.Env("MODE", "")
+	consentRate := httpx.EnvInt("CONSENT_RATE", 100)
 	exchange := httpx.Env("EXCHANGE_URL", "http://localhost:8080")
 	td := httpx.Env("TD_URL", "http://localhost:8086")
 	n := httpx.EnvInt("REQUESTS", 300)
 	conc := httpx.EnvInt("CONCURRENCY", 16)
 	show := httpx.EnvInt("SHOW", 8)
+	botRate := httpx.EnvInt("BOT_RATE", 0)
+	spoofRate := httpx.EnvInt("SPOOF_RATE", 0)
+	spoofURL := httpx.Env("SPOOF_URL", "")
+	_, dspStats := httpx.Pairs(httpx.Env("DSP_STATS", "alfa=http://dsp-alfa:8090,beta=http://dsp-beta:8090,lenta=http://dsp-lenta:8090"))
 	rng := rand.New(rand.NewSource(int64(httpx.EnvInt("SEED", 42))))
 
 	waitReady(ssp + "/healthz")
 	if rate := httpx.EnvInt("RATE", 0); rate > 0 {
-		continuous(ssp, rate, rng)
+		continuous(ssp, mode, consentRate, rate, rng)
 		return
 	}
 
-	type job struct{ site, slot, user string }
+	type job struct {
+		site, slot, user, section string
+		consent, bot              bool
+	}
 	jobs := make([]job, n)
 	for i := range jobs {
 		p := pages[rng.Intn(len(pages))]
-		jobs[i] = job{p.site, p.slot, users[rng.Intn(len(users))]}
+		jobs[i] = job{p.site, p.slot, users[rng.Intn(len(users))], sections[rng.Intn(len(sections))], rng.Intn(100) < consentRate, rng.Intn(100) < botRate}
 	}
 
 	results := make([]adResult, n)
@@ -71,10 +92,14 @@ func main() {
 		go func(i int, j job) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			u := fmt.Sprintf("%s/ad?site=%s&slot=%s&user=%s", ssp, url.QueryEscape(j.site), url.QueryEscape(j.slot), url.QueryEscape(j.user))
+			u := adURL(ssp, mode, j.site, j.slot, j.user, j.section, j.consent)
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			if _, err := httpx.GetJSON(ctx, u, &results[i]); err != nil {
+			ua := humanUA
+			if j.bot {
+				ua = botUA
+			}
+			if _, err := httpx.GetJSONAs(ctx, u, ua, &results[i]); err != nil {
 				mu.Lock()
 				errs++
 				mu.Unlock()
@@ -83,6 +108,8 @@ func main() {
 	}
 	wg.Wait()
 	wall := time.Since(start)
+	spoofed, spoofSold := spoof(spoofURL, n*spoofRate/100, rng)
+	f := behave(ssp, td, plan(results, rng), conc)
 
 	fmt.Printf("\n=== Prime %d aste (una per impression) ===\n\n", show)
 	for _, r := range results[:min(show, n)] {
@@ -91,26 +118,31 @@ func main() {
 			user = "(anonimo)"
 		}
 		if r.Venduto {
-			fmt.Printf("%-14s %-7s utente %-16s floor %.2f -> VENDUTA a %-6s campagna %-11s %.2f € CPM in %.1f ms\n   %s\n",
-				r.Sito, r.Slot, user, r.FloorCPM, r.DSP, r.Campagna, r.PrezzoCPM, r.AstaMs, strip(r.Annuncio))
+			fmt.Printf("%-14s %-7s utente %-16s floor %.2f -> VENDUTA via %-5s a %-6s campagna %-11s lordo %.2f netto %.2f € CPM in %.1f ms\n   %s\n",
+				r.Sito, r.Slot, user, r.FloorCPM, r.SSP, r.DSP, r.Campagna, r.PrezzoCPM, r.NettoCPM, r.TotaleMs, strip(r.Annuncio))
 		} else {
 			fmt.Printf("%-14s %-7s utente %-16s floor %.2f -> invenduta, annuncio della casa (%.1f ms)\n",
-				r.Sito, r.Slot, user, r.FloorCPM, r.AstaMs)
+				r.Sito, r.Slot, user, r.FloorCPM, r.TotaleMs)
 		}
 	}
 
-	sold, revenue := 0, 0.0
-	byDSP := map[string]int{}
+	sold, revenue, givt := 0, 0.0, 0
+	byDSP, bySSP := map[string]int{}, map[string]int{}
 	var lats []float64
 	for _, r := range results {
 		if r.Sito == "" {
 			continue
 		}
-		lats = append(lats, r.AstaMs)
+		if r.Filtrato != "" {
+			givt++
+			continue
+		}
+		lats = append(lats, r.TotaleMs)
 		if r.Venduto {
 			sold++
-			revenue += r.PrezzoCPM / 1000
+			revenue += r.NettoCPM / 1000
 			byDSP[r.DSP]++
+			bySSP[r.SSP]++
 		}
 	}
 	sort.Float64s(lats)
@@ -121,21 +153,45 @@ func main() {
 		return lats[int(float64(len(lats)-1)*p)]
 	}
 
-	fmt.Printf("\n=== Riepilogo lato editore ===\n\n")
+	fmt.Printf("\n=== Riepilogo lato editore (%s) ===\n\n", results[0].Modalita)
 	fmt.Printf("impression richieste: %d in %s (%d in parallelo), errori: %d\n", n, wall.Round(time.Millisecond), conc, errs)
-	fmt.Printf("vendute: %d (%.0f%%), ricavo editore: %.4f €, eCPM: %.2f €\n", sold, 100*float64(sold)/float64(max(n, 1)), revenue, ecpm(revenue, sold))
-	fmt.Printf("vittorie per DSP: %v\n", byDSP)
-	fmt.Printf("latenza asta vista dalla SSP (ms): p50 %.1f  p95 %.1f  p99 %.1f  max %.1f\n", q(.50), q(.95), q(.99), q(1))
+	fmt.Printf("vendute: %d (%.0f%%), ricavo netto editore: %.4f €, eCPM netto: %.2f €\n", sold, 100*float64(sold)/float64(max(n, 1)), revenue, ecpm(revenue, sold))
+	fmt.Printf("vittorie per SSP: %v, per DSP: %v\n", bySSP, byDSP)
+	fmt.Printf("dopo la vittoria: impression %d, misurabili %d, viewable %d (%.0f%% delle misurabili), clic %d, visite %d, acquisti %d\n",
+		f.Impressions, f.Measurable, f.Viewable, 100*float64(f.Viewable)/float64(max(f.Measurable, 1)), f.Clicks, f.Visits, f.Purchases)
+	fmt.Printf("traffico non valido (GIVT): %d richieste da bot dichiarati, scartate prima dell'asta e mai fatturate\n", givt)
+	fmt.Printf("SSP contraffatta (ssp-x si spaccia per gazzetta.local): %d richieste, vendute %d\n", spoofed, spoofSold)
+	fmt.Printf("latenza vista dall'editore (ms): p50 %.1f  p95 %.1f  p99 %.1f  max %.1f\n", q(.50), q(.95), q(.99), q(1))
 
-	fmt.Printf("\n=== Ad Exchange /stats ===\n\n")
+	fmt.Printf("\n=== DSP: richieste rifiutate dalla verifica di filiera ===\n\n")
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "DSP\tRICHIESTE\tGIVT\tNON AUTORIZZATE\tNODO NON VERIFICABILE\tSPO\tALTRO")
+	for _, name := range []string{"alfa", "beta", "lenta"} {
+		var st struct {
+			Richieste int64            `json:"richieste"`
+			Rifiutate map[string]int64 `json:"rifiutate"`
+		}
+		if _, err := httpx.GetJSON(context.Background(), dspStats[name]+"/stats", &st); err != nil {
+			continue
+		}
+		r := st.Rifiutate
+		other := r["schain_assente"] + r["catena_incompleta"] + r["ads_txt_assente"]
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\n", name, st.Richieste, r["givt"], r["non_autorizzato"], r["nodo_non_verificabile"], r["spo"], other)
+	}
+	tw.Flush()
+
+	fmt.Printf("\n=== Ad server /stats ===\n\n")
+	printJSON(ssp + "/stats")
+	fmt.Printf("\n=== Ad Exchange A /stats ===\n\n")
 	printJSON(exchange + "/stats")
 	fmt.Printf("\n=== Trading Desk /report (lato investitori) ===\n\n")
 	var report []map[string]any
 	if _, err := httpx.GetJSON(context.Background(), td+"/report", &report); err == nil {
-		tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "CAMPAGNA\tINVESTITORE\tDSP\tVINTE\tSPESO €\tBUDGET €\teCPM €")
+		tw = tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "CAMPAGNA\tDSP\tFATTURATE\tSPESO €\teCPM €\tVISITE\tCONV.\tCPA €\tROAS\tPACING\tRITMO")
 		for _, r := range report {
-			fmt.Fprintf(tw, "%v\t%v\t%v\t%v\t%.4f\t%.2f\t%v\n", r["campagna"], r["investitore"], r["dsp"], r["impression_vinte"], r["speso_eur"], r["budget_eur"], r["ecpm_eur"])
+			fmt.Fprintf(tw, "%v\t%v\t%v\t%.4f\t%v\t%v\t%v\t%v\t%v\t%v\t%v\n", r["campagna"], r["dsp"], r["impression_vinte"], r["speso_eur"],
+				r["ecpm_eur"], r["visite"], r["conversioni"], r["cpa_eur"], r["roas"], r["pacing"], r["ritmo"])
 		}
 		tw.Flush()
 	}
@@ -144,7 +200,19 @@ func main() {
 	}
 }
 
-func continuous(ssp string, rate int, rng *rand.Rand) {
+func adURL(base, mode, site, slot, user, section string, consent bool) string {
+	u := fmt.Sprintf("%s/ad?site=%s&slot=%s&user=%s&section=%s", base, url.QueryEscape(site), url.QueryEscape(slot),
+		url.QueryEscape(user), url.QueryEscape(section))
+	if !consent {
+		u += "&consent=0"
+	}
+	if mode != "" {
+		u += "&mode=" + url.QueryEscape(mode)
+	}
+	return u
+}
+
+func continuous(ssp, mode string, consentRate, rate int, rng *rand.Rand) {
 	fmt.Printf("traffico continuo verso %s: %d impression al secondo (Ctrl+C per fermare)\n", ssp, rate)
 	var sent, sold, errs int64
 	var mu sync.Mutex
@@ -158,8 +226,7 @@ func continuous(ssp string, rate int, rng *rand.Rand) {
 			mu.Unlock()
 		case <-tick.C:
 			p := pages[rng.Intn(len(pages))]
-			u := fmt.Sprintf("%s/ad?site=%s&slot=%s&user=%s", ssp, url.QueryEscape(p.site), url.QueryEscape(p.slot),
-				url.QueryEscape(users[rng.Intn(len(users))]))
+			u := adURL(ssp, mode, p.site, p.slot, users[rng.Intn(len(users))], sections[rng.Intn(len(sections))], rng.Intn(100) < consentRate)
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
@@ -212,6 +279,28 @@ func waitReady(u string) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	fmt.Fprintln(os.Stderr, "la SSP non risponde su", u)
+	fmt.Fprintln(os.Stderr, "l'ad server non risponde su", u)
 	os.Exit(1)
+}
+
+func spoof(base string, n int, rng *rand.Rand) (sent, sold int) {
+	if base == "" {
+		return 0, 0
+	}
+	for i := 0; i < n; i++ {
+		p := pages[rng.Intn(len(pages))]
+		u := fmt.Sprintf("%s/ad?site=%s&slot=%s&user=%s", base, url.QueryEscape(p.site), url.QueryEscape(p.slot), url.QueryEscape(users[rng.Intn(len(users))]))
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		var r adResult
+		_, err := httpx.GetJSONAs(ctx, u, humanUA, &r)
+		cancel()
+		if err != nil {
+			continue
+		}
+		sent++
+		if r.Venduto {
+			sold++
+		}
+	}
+	return sent, sold
 }

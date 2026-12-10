@@ -4,7 +4,6 @@ package auction
 import (
 	"context"
 	"math"
-	"sort"
 	"time"
 )
 
@@ -22,8 +21,10 @@ type Candidate struct {
 	ImpID string
 	Price float64
 	AdM   string
-	NURL  string
-	CID   string
+	NURL   string
+	BURL   string
+	CID    string
+	DealID string
 }
 
 type Result struct {
@@ -32,6 +33,7 @@ type Result struct {
 	ClearingPrice float64
 	Considered    int
 	Discarded     int
+	DealID        string
 }
 
 func Resolve(cands []Candidate, floor float64, at Type) Result {
@@ -45,12 +47,7 @@ func Resolve(cands []Candidate, floor float64, at Type) Result {
 	if len(valid) == 0 {
 		return res
 	}
-	sort.SliceStable(valid, func(i, j int) bool {
-		if valid[i].Price != valid[j].Price {
-			return valid[i].Price > valid[j].Price
-		}
-		return valid[i].Seat < valid[j].Seat
-	})
+	sortByPrice(valid)
 	res.Sold = true
 	res.Winner = valid[0]
 	if at == FirstPrice {
@@ -167,10 +164,15 @@ type SeatOutcome struct {
 	Outcome  string
 	Price    float64
 	Campaign string
+	DealID   string
 	Latency  time.Duration
 }
 
 func Outcomes(stats Stats, cands []Candidate, res Result, floor float64) []SeatOutcome {
+	return outcomes(stats, cands, res, func(Candidate) float64 { return floor })
+}
+
+func outcomes(stats Stats, cands []Candidate, res Result, floorOf func(Candidate) float64) []SeatOutcome {
 	best := map[string]Candidate{}
 	for _, c := range cands {
 		if b, ok := best[c.Seat]; !ok || c.Price > b.Price {
@@ -182,7 +184,7 @@ func Outcomes(stats Stats, cands []Candidate, res Result, floor float64) []SeatO
 		o := SeatOutcome{Seat: s.Seat, Latency: s.Latency}
 		c, hasBid := best[s.Seat]
 		if hasBid {
-			o.Price, o.Campaign = c.Price, c.CID
+			o.Price, o.Campaign, o.DealID = c.Price, c.CID, c.DealID
 		}
 		switch {
 		case s.Status == StatusLate:
@@ -193,7 +195,7 @@ func Outcomes(stats Stats, cands []Candidate, res Result, floor float64) []SeatO
 			o.Outcome = OutcomeNoBid
 		case res.Sold && res.Winner.Seat == s.Seat:
 			o.Outcome = OutcomeWon
-		case c.Price < floor || c.Price <= 0:
+		case c.Price < floorOf(c) || c.Price <= 0:
 			o.Outcome = OutcomeBelowFloor
 		default:
 			o.Outcome = OutcomeLost

@@ -1,13 +1,35 @@
-# Filiera del Programmatic Advertising su gazzetta.local: un container per attore, nginx come unico ingresso HTTP.
+# Filiera del Programmatic Advertising su gazzetta.local: ad server dell'editore, tre SSP con il loro exchange, tre DSP che verificano la filiera, una SSP contraffatta; nginx unico ingresso.
 x-app: &app
   build: .
   image: programmatic-lab:latest
   restart: unless-stopped
 
+x-exchange-env: &exchange-env
+  ADDR: ":8080"
+  MAX_TMAX_MS: "120"
+  LEDGER_DSN: "lab:${MYSQL_PASSWORD}@tcp(mysql:3306)/programmatic?parseTime=true&loc=UTC"
+
+x-exchange-deps: &exchange-deps
+  mysql: { condition: service_healthy }
+  dsp-alfa: { condition: service_healthy }
+  dsp-beta: { condition: service_healthy }
+  dsp-lenta: { condition: service_healthy }
+
+x-ssp-env: &ssp-env
+  ADDR: ":8081"
+  TMAX_MS: "${TMAX_MS:-100}"
+
 x-dsp-env: &dsp-env
   ADDR: ":8090"
   DMP_URL: http://dmp:8085
   TD_URL: http://trading-desk:8086
+  SUPPLY_CHECK: "${SUPPLY_CHECK:-1}"
+  SPO: "${SPO:-1}"
+  ADS_TXT_URLS: gazzetta.local=http://gazzetta:3000/ads.txt
+  SELLERS_URLS: >-
+    ssp-a.example=http://ssp-a:8081/sellers.json,ssp-b.example=http://ssp-b:8081/sellers.json,ssp-c.example=http://ssp-c:8081/sellers.json,
+    ssp-x.example=http://ssp-x:8081/sellers.json,exchange-a.example=http://ad-exchange:8080/sellers.json,
+    exchange-b.example=http://ad-exchange-b:8080/sellers.json,exchange-c.example=http://ad-exchange-c:8080/sellers.json
 
 services:
   mysql:
@@ -64,29 +86,86 @@ services:
     <<: *app
     command: ["adexchange"]
     environment:
-      ADDR: ":8080"
+      <<: *exchange-env
+      EXCHANGE_NAME: exchange-a
+      SELLERS: ssp-a,ssp-x
       AUCTION_TYPE: "${AUCTION_TYPE:-2}"
-      MAX_TMAX_MS: "120"
       DSP_ENDPOINTS: alfa=http://dsp-alfa:8090/bid,beta=http://dsp-beta:8090/bid,lenta=http://dsp-lenta:8090/bid
-      LEDGER_DSN: "lab:${MYSQL_PASSWORD}@tcp(mysql:3306)/programmatic?parseTime=true&loc=UTC"
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"], interval: 2s, retries: 15 }
     ports: ["127.0.0.1:8080:8080"]
-    depends_on:
-      mysql: { condition: service_healthy }
-      dsp-alfa: { condition: service_healthy }
-      dsp-beta: { condition: service_healthy }
-      dsp-lenta: { condition: service_healthy }
+    depends_on: *exchange-deps
 
-  ssp:
+  ad-exchange-b:
+    <<: *app
+    command: ["adexchange"]
+    environment:
+      <<: *exchange-env
+      EXCHANGE_NAME: exchange-b
+      SELLERS: ssp-b
+      AUCTION_TYPE: "1"
+      DSP_ENDPOINTS: alfa=http://dsp-alfa:8090/bid,beta=http://dsp-beta:8090/bid
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"], interval: 2s, retries: 15 }
+    ports: ["127.0.0.1:8083:8080"]
+    depends_on: *exchange-deps
+
+  ad-exchange-c:
+    <<: *app
+    command: ["adexchange"]
+    environment:
+      <<: *exchange-env
+      EXCHANGE_NAME: exchange-c
+      SELLERS: ssp-c
+      AUCTION_TYPE: "2"
+      DSP_ENDPOINTS: alfa=http://dsp-alfa:8090/bid,lenta=http://dsp-lenta:8090/bid
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"], interval: 2s, retries: 15 }
+    ports: ["127.0.0.1:8084:8080"]
+    depends_on: *exchange-deps
+
+  ssp-a:
     <<: *app
     command: ["ssp"]
-    environment:
-      ADDR: ":8081"
-      EXCHANGE_URL: http://ad-exchange:8080
-      TMAX_MS: "${TMAX_MS:-100}"
+    environment: { <<: *ssp-env, SSP_NAME: ssp-a, FEE: "0.10", SYNC_RATE: "100", EXCHANGE_URL: "http://ad-exchange:8080" }
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/healthz"], interval: 2s, retries: 15 }
     ports: ["127.0.0.1:8081:8081"]
     depends_on: { ad-exchange: { condition: service_healthy } }
+
+  ssp-b:
+    <<: *app
+    command: ["ssp"]
+    environment: { <<: *ssp-env, SSP_NAME: ssp-b, FEE: "0.15", SYNC_RATE: "70", EXCHANGE_URL: "http://ad-exchange-b:8080" }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/healthz"], interval: 2s, retries: 15 }
+    depends_on: { ad-exchange-b: { condition: service_healthy } }
+
+  ssp-c:
+    <<: *app
+    command: ["ssp"]
+    environment: { <<: *ssp-env, SSP_NAME: ssp-c, FEE: "0.20", SYNC_RATE: "40", EXCHANGE_URL: "http://ad-exchange-c:8080" }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/healthz"], interval: 2s, retries: 15 }
+    depends_on: { ad-exchange-c: { condition: service_healthy } }
+
+  ssp-x:
+    <<: *app
+    command: ["ssp"]
+    environment: { <<: *ssp-env, SSP_NAME: ssp-x, FEE: "0.30", SYNC_RATE: "0", EXCHANGE_URL: "http://ad-exchange:8080" }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/healthz"], interval: 2s, retries: 15 }
+    depends_on: { ad-exchange: { condition: service_healthy } }
+
+  adserver:
+    <<: *app
+    command: ["adserver"]
+    environment:
+      ADDR: ":8082"
+      MODE: header_bidding
+      SSP_ENDPOINTS: ssp-a=http://ssp-a:8081,ssp-b=http://ssp-b:8081,ssp-c=http://ssp-c:8081
+      WATERFALL_ORDER: "${WATERFALL_ORDER:-ssp-a,ssp-b,ssp-c}"
+      HB_TIMEOUT_MS: "${HB_TIMEOUT_MS:-160}"
+      LEDGER_DSN: "lab:${MYSQL_PASSWORD}@tcp(mysql:3306)/programmatic?parseTime=true&loc=UTC"
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/healthz"], interval: 2s, retries: 15 }
+    ports: ["127.0.0.1:8082:8082"]
+    depends_on:
+      ssp-a: { condition: service_healthy }
+      ssp-b: { condition: service_healthy }
+      ssp-c: { condition: service_healthy }
 
   gazzetta:
     build: ./gazzetta
@@ -127,7 +206,7 @@ services:
     volumes: ["./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro"]
     depends_on:
       gazzetta: { condition: service_healthy }
-      ssp: { condition: service_healthy }
+      adserver: { condition: service_healthy }
       dashboard: { condition: service_started }
 
   publisher:
@@ -136,21 +215,28 @@ services:
     restart: "no"
     profiles: ["simulazione"]
     environment:
-      SSP_URL: http://ssp:8081
+      AD_URL: http://adserver:8082
+      MODE: "${MODE:-}"
+      CONSENT_RATE: "${CONSENT_RATE:-100}"
       EXCHANGE_URL: http://ad-exchange:8080
       TD_URL: http://trading-desk:8086
       REQUESTS: "${REQUESTS:-300}"
       CONCURRENCY: "${CONCURRENCY:-16}"
-    depends_on: { ssp: { condition: service_healthy } }
+      BOT_RATE: "${BOT_RATE:-5}"
+      SPOOF_RATE: "${SPOOF_RATE:-5}"
+      SPOOF_URL: http://ssp-x:8081
+    depends_on: { adserver: { condition: service_healthy }, ssp-x: { condition: service_healthy } }
 
   traffico:
     <<: *app
     command: ["publisher"]
     profiles: ["traffico"]
     environment:
-      SSP_URL: http://ssp:8081
+      AD_URL: http://adserver:8082
+      MODE: "${MODE:-}"
+      CONSENT_RATE: "${CONSENT_RATE:-100}"
       RATE: "${RATE:-5}"
-    depends_on: { ssp: { condition: service_healthy } }
+    depends_on: { adserver: { condition: service_healthy } }
 
 volumes:
   mysql-data:

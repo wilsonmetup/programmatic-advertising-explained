@@ -1,4 +1,4 @@
-// DSP: per ogni bid request chiede i segmenti alla DMP, applica le campagne del Trading Desk e risponde con un'offerta entro tmax.
+// DSP: verifica la filiera (ads.txt, sellers.json, schain, bot, SPO) da una cache, profila solo col consenso, applica campagne, deal e cap; spende alla billing notice.
 package main
 
 import (
@@ -6,15 +6,16 @@ import (
 	"fmt"
 	"html"
 	"log"
-	"math"
 	"net/http"
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/httpx"
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/openrtb"
+	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/supply"
 )
 
 type campaign struct {
@@ -29,6 +30,21 @@ type campaign struct {
 	Spent      float64  `json:"spent"`
 	Creative   string   `json:"creative"`
 	Color      string   `json:"color"`
+	Deals      []string `json:"deals,omitempty"`
+	FreqCap    int      `json:"freq_cap,omitempty"`
+	FreqWindow int      `json:"freq_window_s,omitempty"`
+	Excluded   []string `json:"categorie_escluse,omitempty"`
+
+	Pacing        string    `json:"pacing,omitempty"`
+	FlightSeconds int       `json:"flight_s,omitempty"`
+	Start         time.Time `json:"start"`
+}
+
+func (c campaign) window() time.Duration {
+	if c.FreqWindow <= 0 {
+		return 2 * time.Minute
+	}
+	return time.Duration(c.FreqWindow) * time.Second
 }
 
 type dsp struct {
@@ -42,6 +58,20 @@ type dsp struct {
 	mu         sync.RWMutex
 	campaigns  []campaign
 	localSpend map[string]float64
+	wins       atomic.Int64
+	billed     atomic.Int64
+	freq       *frequency
+
+	supply   *supply.Cache
+	check    bool
+	spo      bool
+	requests atomic.Int64
+	rejected sync.Map
+}
+
+func (d *dsp) reject(reason string) {
+	n, _ := d.rejected.LoadOrStore(reason, new(atomic.Int64))
+	n.(*atomic.Int64).Add(1)
 }
 
 func (d *dsp) refresh() {
@@ -73,98 +103,56 @@ func (d *dsp) segments(ctx context.Context, userID string) []string {
 	return out.Segments
 }
 
-func overlap(a, b []string) int {
-	n := 0
-	for _, x := range a {
-		for _, y := range b {
-			if x == y {
-				n++
-			}
-		}
-	}
-	return n
-}
-
-func contains(xs []string, v string) bool {
-	for _, x := range xs {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
-func (d *dsp) price(c campaign, segs, cats []string, at int) (float64, string) {
-	audience := overlap(c.Segments, segs)
-	contextual := overlap(c.Categories, cats)
-	if len(c.Segments) > 0 && audience == 0 && contextual == 0 {
-		return 0, ""
-	}
-	bid := math.Min(c.BaseCPM*(1+0.35*float64(audience)+0.20*float64(contextual)), c.MaxCPM)
-	if at == 1 {
-		bid *= 0.85
-	}
-	why := fmt.Sprintf("audience=%d contesto=%d", audience, contextual)
-	return math.Round(bid*100) / 100, why
-}
-
 func (d *dsp) bid(w http.ResponseWriter, r *http.Request) {
 	var req openrtb.BidRequest
 	if err := httpx.ReadJSON(r, &req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	d.requests.Add(1)
 	if d.latency > 0 {
 		time.Sleep(d.latency)
 	}
-	var userID string
-	if req.User != nil {
-		userID = req.User.ID
+	if d.check {
+		if v := d.supply.Directory().Screen(req, d.spo); !v.OK {
+			d.reject(v.Reason)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 	}
-	segs := d.segments(r.Context(), userID)
-	var cats []string
-	if req.Site != nil {
-		cats = req.Site.Cat
+	var uid string
+	if req.User != nil && req.Personalised() {
+		uid = req.User.BuyerUID
+	}
+	segs := d.segments(r.Context(), uid)
+	cats := req.ContextCategories()
+	now := time.Now()
+	capped := func(c campaign) bool {
+		if !paced(c, c.Spent+d.localSpend[c.ID], now) {
+			return true
+		}
+		return uid != "" && c.FreqCap > 0 && d.freq.count(uid, c.ID, now, c.window()) >= c.FreqCap
 	}
 
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	var bids []openrtb.Bid
 	for _, imp := range req.Imp {
-		if imp.Banner == nil {
+		ch, ok := pick(d.name, d.campaigns, d.localSpend, capped, imp, segs, cats, req.AT)
+		if !ok {
 			continue
 		}
-		size := fmt.Sprintf("%dx%d", imp.Banner.W, imp.Banner.H)
-		var best *campaign
-		var bestPrice float64
-		var bestWhy string
-		for i := range d.campaigns {
-			c := d.campaigns[i]
-			if !contains(c.Sizes, size) {
-				continue
-			}
-			p, why := d.price(c, segs, cats, req.AT)
-			if p <= 0 || p < imp.BidFloor {
-				continue
-			}
-			if c.Budget-c.Spent-d.localSpend[c.ID] < p/1000 {
-				continue
-			}
-			if p > bestPrice {
-				best, bestPrice, bestWhy = &d.campaigns[i], p, why
-			}
-		}
-		if best == nil {
-			continue
-		}
+		q := "cmp=" + url.QueryEscape(ch.c.ID) + "&uid=" + url.QueryEscape(uid) + "&price=" + openrtb.AuctionPriceMacro
 		bids = append(bids, openrtb.Bid{
-			ID:    fmt.Sprintf("%s-%s-%s", d.name, req.ID, imp.ID),
-			ImpID: imp.ID,
-			Price: bestPrice,
-			CID:   best.ID,
-			CrID:  best.ID + "-cr1",
-			AdM:   creative(d.name, best, bestWhy, imp.Banner.W, imp.Banner.H),
-			NURL:  fmt.Sprintf("%s/win?cmp=%s&price=%s", d.publicURL, url.QueryEscape(best.ID), openrtb.AuctionPriceMacro),
+			ID:     fmt.Sprintf("%s-%s-%s", d.name, req.ID, imp.ID),
+			ImpID:  imp.ID,
+			Price:  ch.price,
+			CID:    ch.c.ID,
+			CrID:   ch.c.ID + "-cr1",
+			DealID: ch.dealID,
+			AdM:    creative(d.name, &ch.c, ch.why, imp.Banner.W, imp.Banner.H),
+			NURL:   d.publicURL + "/win?" + q,
+			BURL:   d.publicURL + "/bill?" + q,
 		})
 	}
 	if len(bids) == 0 {
@@ -191,12 +179,21 @@ func creative(dspName string, c *campaign, why string, w, h int) string {
 		big, html.EscapeString(c.Advertiser), html.EscapeString(c.Creative), html.EscapeString(c.ID), html.EscapeString(why))
 }
 
-func (d *dsp) win(w http.ResponseWriter, r *http.Request) {
+func (d *dsp) win(w http.ResponseWriter, _ *http.Request) {
+	d.wins.Add(1)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d *dsp) bill(w http.ResponseWriter, r *http.Request) {
 	cmp := r.URL.Query().Get("cmp")
 	price, err := strconv.ParseFloat(r.URL.Query().Get("price"), 64)
 	if cmp == "" || err != nil {
-		http.Error(w, "win notice non valida", http.StatusBadRequest)
+		http.Error(w, "billing notice non valida", http.StatusBadRequest)
 		return
+	}
+	d.billed.Add(1)
+	if uid := r.URL.Query().Get("uid"); uid != "" {
+		d.freq.add(uid, cmp, time.Now())
 	}
 	d.mu.Lock()
 	if d.localSpend == nil {
@@ -222,8 +219,13 @@ func main() {
 		tdURL:     httpx.Env("TD_URL", "http://localhost:8086"),
 		latency:   time.Duration(httpx.EnvInt("LATENCY_MS", 0)) * time.Millisecond,
 		dmpBudget: time.Duration(httpx.EnvInt("DMP_TIMEOUT_MS", 15)) * time.Millisecond,
+		freq:      newFrequency(),
+		supply:    supply.NewCache(urls("ADS_TXT_URLS"), urls("SELLERS_URLS")),
+		check:     httpx.Env("SUPPLY_CHECK", "1") == "1",
+		spo:       httpx.Env("SPO", "1") == "1",
 	}
 	d.refresh()
+	go d.refreshSupply(time.Duration(httpx.EnvInt("SUPPLY_REFRESH_S", 30)) * time.Second)
 	go func() {
 		for range time.Tick(time.Second) {
 			d.refresh()
@@ -233,10 +235,44 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /bid", d.bid)
 	mux.HandleFunc("GET /win", d.win)
+	mux.HandleFunc("GET /bill", d.bill)
+	mux.HandleFunc("GET /stats", func(w http.ResponseWriter, _ *http.Request) {
+		rejected := map[string]int64{}
+		d.rejected.Range(func(k, v any) bool {
+			rejected[k.(string)] = v.(*atomic.Int64).Load()
+			return true
+		})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"richieste": d.requests.Load(), "rifiutate": rejected, "verifica_filiera": d.check, "spo": d.spo,
+			"aste_interne_vinte": d.wins.Load(), "impression_fatturate": d.billed.Load(),
+		})
+	})
+	mux.HandleFunc("GET /supply", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteJSON(w, http.StatusOK, d.supply.Status())
+	})
 	mux.HandleFunc("GET /campaigns", func(w http.ResponseWriter, _ *http.Request) {
 		d.mu.RLock()
 		defer d.mu.RUnlock()
 		httpx.WriteJSON(w, http.StatusOK, d.campaigns)
 	})
 	httpx.Serve("dsp-"+d.name, httpx.Env("ADDR", ":8090"), mux)
+}
+
+func (d *dsp) refreshSupply(every time.Duration) {
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		missing := d.supply.Refresh(ctx)
+		cancel()
+		if missing > 0 {
+			log.Printf("[dsp-%s] filiera: %d file pubblici non raggiungibili, riprovo fra 5 s", d.name, missing)
+			time.Sleep(5 * time.Second)
+			continue
+		}
+		time.Sleep(every)
+	}
+}
+
+func urls(key string) map[string]string {
+	_, m := httpx.Pairs(httpx.Env(key, ""))
+	return m
 }

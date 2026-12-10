@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -35,6 +36,18 @@ func EnvInt(key string, def int) int {
 		return v
 	}
 	return def
+}
+
+func Pairs(spec string) ([]string, map[string]string) {
+	var order []string
+	out := map[string]string{}
+	for _, part := range strings.Split(spec, ",") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(part), "="); ok {
+			order = append(order, k)
+			out[k] = v
+		}
+	}
+	return order, out
 }
 
 func WriteJSON(w http.ResponseWriter, status int, v any) {
@@ -62,9 +75,16 @@ func PostJSON(ctx context.Context, url string, in, out any) (int, error) {
 }
 
 func GetJSON(ctx context.Context, url string, out any) (int, error) {
+	return GetJSONAs(ctx, url, "", out)
+}
+
+func GetJSONAs(ctx context.Context, url, userAgent string, out any) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return 0, err
+	}
+	if userAgent != "" {
+		req.Header.Set("User-Agent", userAgent)
 	}
 	return do(req, out)
 }
@@ -82,6 +102,18 @@ func do(req *http.Request, out any) (int, error) {
 		return resp.StatusCode, fmt.Errorf("%s %s: HTTP %d", req.Method, req.URL, resp.StatusCode)
 	}
 	return resp.StatusCode, json.NewDecoder(resp.Body).Decode(out)
+}
+
+func Notify(url, what string) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	status, err := GetJSON(ctx, url, nil)
+	if err == nil && status >= 300 {
+		err = fmt.Errorf("HTTP %d", status)
+	}
+	if err != nil {
+		log.Printf("%s fallita: %v", what, err)
+	}
 }
 
 func Serve(name, addr string, h http.Handler) {

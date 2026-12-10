@@ -6,7 +6,7 @@ RUN go mod download
 COPY internal ./internal
 COPY cmd ./cmd
 RUN CGO_ENABLED=0 go test ./... && \
-    for c in ssp adexchange dsp dmp tradingdesk publisher; do \
+    for c in ssp adexchange adserver dsp dmp tradingdesk publisher; do \
       CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/$c ./cmd/$c; \
     done
 
