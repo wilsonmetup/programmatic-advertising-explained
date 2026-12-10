@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Lenses;
 use App\Support\MarketStats;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -10,7 +11,7 @@ use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function __construct(private MarketStats $stats) {}
+    public function __construct(private MarketStats $stats, private Lenses $lenses) {}
 
     public function index(): View
     {
@@ -24,6 +25,13 @@ class DashboardController extends Controller
         $out['campagne'] = $this->campaigns();
 
         return response()->json($out);
+    }
+
+    public function lenses(Request $request): JsonResponse
+    {
+        $minutes = max(1, min(1440, (int) $request->query('minutes', 60)));
+
+        return response()->json($this->lenses->all(now()->subMinutes($minutes)));
     }
 
     public function auction(string $requestId): View

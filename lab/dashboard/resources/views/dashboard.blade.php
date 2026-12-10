@@ -12,7 +12,13 @@
 <span id="stato" aria-live="polite">caricamento…</span>
 @endsection
 @section('content')
-<main class="wrap">
+<div class="tabs" role="tablist" aria-label="Viste">
+  <button role="tab" id="t-sala" aria-controls="p-sala" aria-selected="true">Sala di controllo</button>
+  <button role="tab" id="t-ed" aria-controls="p-ed" aria-selected="false" tabindex="-1" data-lens="editore">Editore</button>
+  <button role="tab" id="t-inv" aria-controls="p-inv" aria-selected="false" tabindex="-1" data-lens="investitore">Investitore</button>
+  <button role="tab" id="t-q" aria-controls="p-q" aria-selected="false" tabindex="-1" data-lens="qualita">Qualità e filiera</button>
+</div>
+<main class="wrap" id="p-sala" role="tabpanel" aria-labelledby="t-sala">
   <p class="note">Vista dell'Ad Exchange, a scopo didattico: qui si vedono insieme vendite dell'editore e acquisti degli
     investitori. Nella realtà ciascuno vede solo il proprio lato. Aggiornamento ogni 5 secondi.</p>
 
@@ -47,6 +53,7 @@
     <tbody id="t-tx"><tr><td colspan="10" class="muted">Nessuna asta ancora: apri http://gazzetta.local o avvia il traffico simulato.</td></tr></tbody></table>
   </section>
 </main>
+@include('partials.lenti')
 @endsection
 @push('script')
 <script>

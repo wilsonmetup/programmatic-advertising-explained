@@ -76,6 +76,39 @@ class DashboardTest extends TestCase
         $this->assertSame('a1', $r['transazioni'][0]['request_id']);
     }
 
+    private function decision(string $tid, bool $sold, ?string $ssp, ?string $dsp, ?float $net, ?float $gross, string $at): void
+    {
+        DB::table('ad_decisions')->insert([
+            'tid' => $tid, 'mode' => 'header_bidding', 'site' => 'gazzetta.local', 'slot' => 'box', 'size' => '300x250',
+            'user_id' => 'u-001', 'sold' => $sold, 'winner_ssp' => $ssp, 'winner_dsp' => $dsp,
+            'winner_campaign' => $sold ? 'cmp-x' : null, 'net_price' => $net, 'gross_price' => $gross,
+            'latency_ms' => 95, 'created_at' => $at,
+        ]);
+    }
+
+    public function test_con_header_bidding_i_kpi_dell_editore_vengono_dalle_decisioni(): void
+    {
+        $at = now()->utc()->subSeconds(5)->format('Y-m-d H:i:s.v');
+        $this->auction('opp-1-a', true, 3.01, 9, $at, [['alfa', 'won', 4.56]]);
+        $this->auction('opp-1-b', true, 4.20, 7, $at, [['alfa', 'won', 4.20]]);
+        $this->auction('opp-1-c', false, null, 8, $at, [['lenta', 'late', null]]);
+        $this->decision('opp-1', true, 'ssp-b', 'alfa', 3.57, 4.20, $at);
+        $this->auction('opp-2-a', false, null, 9, $at);
+        $this->decision('opp-2', false, null, null, null, null, $at);
+
+        $r = $this->actingAs($this->user())->getJson('/api/summary?minutes=60')->assertOk()->json();
+
+        $this->assertSame(2, $r['kpi']['opportunita']);
+        $this->assertSame(1, $r['kpi']['vendute']);
+        $this->assertEqualsWithDelta(50.0, $r['kpi']['fill_rate'], 0.001);
+        $this->assertEqualsWithDelta(0.00357, $r['kpi']['ricavo_eur'], 1e-9);
+        $this->assertEqualsWithDelta(3.57, $r['kpi']['ecpm_eur'], 1e-9);
+        $this->assertSame(4, $r['kpi']['aste']);
+        $this->assertSame(1, $r['dsp']['alfa']['vinte']);
+        $this->assertSame(2, $r['dsp']['alfa']['vinte_interne']);
+        $this->assertEqualsWithDelta(0.0042, $r['dsp']['alfa']['speso_eur'], 1e-9);
+    }
+
     public function test_dettaglio_asta_mostra_ogni_offerta(): void
     {
         $this->auction('a9', true, 2.71, 11.2, now()->utc()->format('Y-m-d H:i:s.v'),

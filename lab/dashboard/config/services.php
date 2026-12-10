@@ -40,4 +40,13 @@ return [
         'url' => env('TRADING_DESK_URL', 'http://trading-desk:8086'),
     ],
 
+    'adserver' => [
+        'url' => env('ADSERVER_URL', 'http://adserver:8082'),
+    ],
+
+    'dsp' => [
+        'urls' => collect(explode(',', env('DSP_URLS', 'alfa=http://dsp-alfa:8090,beta=http://dsp-beta:8090,lenta=http://dsp-lenta:8090')))
+            ->mapWithKeys(fn ($kv) => [trim(strtok($kv, '=')) => trim(substr($kv, strpos($kv, '=') + 1))])->all(),
+    ],
+
 ];

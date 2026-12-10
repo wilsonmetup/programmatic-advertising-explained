@@ -12,6 +12,7 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/api/summary', [DashboardController::class, 'summary']);
+    Route::get('/api/lenti', [DashboardController::class, 'lenses']);
     Route::get('/aste/{requestId}', [DashboardController::class, 'auction'])
         ->where('requestId', '[A-Za-z0-9\-]+')->name('asta');
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
