@@ -139,6 +139,7 @@ riavvio.
 | **Antifrode** | [`cmd/antifrode`](cmd/antifrode/main.go) + [`internal/antifrode`](internal/antifrode/rules.go) | Consumer group Kafka (`antifrode`, client [franz-go](https://github.com/twmb/franz-go)) su `ad.events`. Per utente: almeno 10 clic in un minuto (`raffica_clic`) o CTR ≥ 50% su almeno 5 impression in dieci minuti (`ctr_anomalo`); segnala ogni evento dell'utente nella finestra e pubblica gli allarmi su `fraud.alerts`, con id `tid:tipo` (una rilettura non li duplica). |
 | **Analisi** | [`clickhouse/schema.sql`](clickhouse/schema.sql) | ClickHouse legge i quattro topic con tabelle Kafka engine, ognuna col suo consumer group, e li scrive in tabelle MergeTree; la vista `ivt_by_campaign` incrocia eventi e allarmi. La scheda Qualità lo interroga via HTTP. |
 | **DSP** | [`cmd/dsp`](cmd/dsp/main.go) | Tre istanze (`alfa`, `beta`, `lenta`). Verifica la filiera, segmenti dalla DMP entro 15 ms solo col consenso, campagne dal Trading Desk, deal, frequency cap, pacing, sezioni escluse, bid shading −15% al primo prezzo; spende alla billing notice. |
+| **Duplicazione** | [`cmd/dsp/dup.go`](cmd/dsp/dup.go) | Per ogni DSP: richieste, opportunità distinte (`source.tid`), variazioni (stesso `tid` da un altro exchange) e repliche (dallo stesso), in una finestra di un minuto. |
 | **DMP** | [`cmd/dmp`](cmd/dmp/main.go) | Normalizza eventi first e third party in segmenti (`tifoso-calcio`, `appassionato-motori`, `runner`, `geo-milano`…). Riceve gli eventi dal sito via nginx. |
 | **Trading Desk** | [`cmd/tradingdesk`](cmd/tradingdesk/main.go) | Otto campagne di investitori immaginari (maglie, scarpe, auto, caschi, smartphone, bibita, racchette, banca), con target, CPM, budget, deal, cap, pacing e sezioni escluse; riceve i pixel di visita e acquisto e calcola CPA e ROAS. |
 | **Dashboard** | [`dashboard/`](dashboard/app/Support/Lenses.php) | Laravel 13 su PHP-FPM 8.5. Login per nome utente; Sala di controllo dal registro, schede Editore, Investitore e Qualità. |
@@ -306,6 +307,23 @@ committati, quindi a ogni riavvio rileggerebbe tutto.
 La dashboard confronta anche le aste nel registro MySQL e quelle arrivate dal bus nello stesso periodo. Su due ore
 mancavano 158 aste in ClickHouse: 18 di prima che il bus esistesse e 140 perse nella controprova con Redpanda spento
 (esperimento 9). Dopo, minuto per minuto, i conteggi coincidono.
+
+### 11. Richieste duplicate per la stessa opportunità
+
+La [bozza IAB Tech Lab di best practice](../docs/12-best-practice-programmatiche.md) chiede che la duplicazione resti
+limitata e osservabile. Ogni DSP conta da quanti percorsi le arriva ogni `source.tid` (variazioni) e se lo stesso
+percorso glielo manda due volte (repliche): `/stats` → `duplicazione`, colonna «richieste per opportunità» nella scheda
+Qualità.
+
+```bash
+docker compose restart dsp-alfa dsp-beta dsp-lenta
+docker compose --profile simulazione run --rm publisher
+MODE=waterfall docker compose --profile simulazione run --rm publisher     # dopo un altro restart delle DSP
+```
+
+Misura dell'11 dicembre 2026, 300 richieste, seme 42: in header bidding 2054 richieste alle tre DSP per 302
+opportunità (alfa ne riceve 287 da tre exchange, beta e lenta da due), 0 repliche, ricavo 0,6717 €; in waterfall 1030
+richieste, stesse 256 vendite, ricavo 0,4418 €. La duplicazione è il prezzo della concorrenza fra percorsi.
 
 ## Porte
 

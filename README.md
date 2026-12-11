@@ -17,7 +17,8 @@ davvero e chiudono le aste in pochi millisecondi.
 9. [Dalla campagna alla misurazione](docs/09-dalla-campagna-alla-misurazione.md): brief, pacing, attribuzione, incrementalità e troubleshooting
 10. [Supply chain, frodi e qualità](docs/10-supply-chain-e-qualita.md): ads.txt, sellers.json, schain, SPO e suitability
 11. [Standard, fonti e aggiornamenti](docs/11-standard-e-fonti.md): riferimenti primari e stato verificato al 9 dicembre 2026
-12. [Glossario](docs/glossario.md)
+12. [Best practice programmatiche](docs/12-best-practice-programmatiche.md): la bozza IAB Tech Lab 2026 sulle richieste duplicate, confrontata col laboratorio
+13. [Glossario](docs/glossario.md)
 
 ## In una figura
 

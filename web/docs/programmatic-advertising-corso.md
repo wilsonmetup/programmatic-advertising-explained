@@ -717,6 +717,16 @@ GDPR = General Data Protection Regulation. CMP = Consent Management Platform. TC
 
 Controlli DSP ipotetici: compatibilità privacy → autorizzazione seller → supply chain → brand safety → rischio IVT → targeting e budget → prezzo e floor → Bid o No Bid.
 
+### 7.6 Best practice programmatiche e richieste duplicate
+
+Nel settembre 2026 il Programmatic Governance Council di IAB Tech Lab ha messo in consultazione pubblica una bozza di **Programmatic Best Practices** (pratiche volontarie, non ancora una versione finale all’11 dicembre 2026). L’idea: ogni richiesta dovrebbe corrispondere a una persona o a un pubblico reale, a un dispositivo attestato e a una filiera nota. Sette punti: standard aggiornati (OpenRTB, ads.txt, sellers.json); `schain` in ogni richiesta; niente bid caching oltre la scadenza (`imp.exp`, `bid.exp`) né su opportunità diverse; un id (GPID o `tagid`) per ogni spazio reale; ad refresh dichiarato con l’oggetto `Refresh`; niente richieste duplicate inutili; niente id alterati né ID bridging non dichiarato.
+
+Il tema centrale è la **duplicazione**: la stessa opportunità che arriva più volte allo stesso compratore. **Variazione** se arriva per percorsi diversi o con contenuti diversi; **replica** se le copie sono identiche (da non fare). Si riconosce da `source.tid`, che nessun intermediario deve cambiare.
+
+Nel laboratorio ogni DSP la misura (`/stats` → `duplicazione`). 300 richieste, seme 42: in header bidding 2054 richieste alle DSP per 302 opportunità, ricavo editore 0,6717 €; in waterfall 1030 richieste e 0,4418 €, con le stesse 256 vendite. È variazione, prezzo della concorrenza fra percorsi; le repliche sono 0. Le best practice chiedono che ogni percorso abbia un valore e che la duplicazione resti osservabile.
+
+Fonte: [IAB Tech Lab, Programmatic Standard Practices](https://iabtechlab.com/standards/supply-chain-foundations/programmatic-standard-practices/). Dettagli e confronto col laboratorio: `docs/12-best-practice-programmatiche.md`.
+
 ### Verifica della lezione 7
 
 **1. Tutto IVT è frode intenzionale?**

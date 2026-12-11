@@ -33,6 +33,12 @@ Le pagine e i rami GitHub possono cambiare: per un'integrazione fissare release,
   [interfaccia HTTP](https://clickhouse.com/docs/interfaces/http): come il laboratorio legge i topic e come la
   dashboard interroga ClickHouse con parametri lato server.
 - [franz-go](https://github.com/twmb/franz-go): client Kafka in Go usato dall'antifrode per il consumer group.
+- [Programmatic Best Practices](https://iabtechlab.com/standards/supply-chain-foundations/programmatic-standard-practices/):
+  bozza v1 del Programmatic Governance Council in consultazione pubblica (16 settembre – 16 ottobre 2026), pratiche
+  volontarie su schain, bid caching, placement, ad refresh, duplicazione e integrità delle richieste; sintesi e confronto
+  col laboratorio nel [capitolo 12](12-best-practice-programmatiche.md).
+- [Programmatic Auction Definitions](https://github.com/InteractiveAdvertisingBureau/programmatic-auction-definitions):
+  definizioni condivise di asta e di chi genera la richiesta, citate dalla bozza.
 - [Open Measurement](https://iabtechlab.com/standards/open-measurement-sdk/): partire dal progetto e dalla
   documentazione della specifica integrazione; disponibilità e certificazione dipendono da ambiente e versione.
 
@@ -83,4 +89,4 @@ la definizione del perimetro di mercato va mantenuta quando si confrontano anni 
 
 ---
 
-Indietro: [10. Supply chain e qualità](10-supply-chain-e-qualita.md) · [Indice](../README.md) · Avanti: [Glossario](glossario.md)
+Indietro: [10. Supply chain e qualità](10-supply-chain-e-qualita.md) · [Indice](../README.md) · Avanti: [12. Best practice programmatiche](12-best-practice-programmatiche.md)

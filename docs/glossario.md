@@ -47,6 +47,7 @@
 |---|---|
 | **Attribution window** | Intervallo entro cui una conversione può essere attribuita a un contatto. |
 | **burl** | Notifica quando l'offerta vincente diventa fatturabile secondo le policy concordate. |
+| **Bid caching / bid pooling** | Riusare un'offerta per un'opportunità diversa da quella per cui era stata fatta / raggruppare più offerte valide nella stessa sessione o nello stesso pod. Ammessi solo entro la scadenza dell'offerta e su opportunità equivalenti. |
 | **Brand suitability** | Adeguatezza del contesto al brand e alla specifica campagna. |
 | **CDP** | Customer Data Platform: unifica dati proprietari per diversi casi d'uso. |
 | **Clean room** | Ambiente controllato per analisi fra dati di parti diverse; non rende automaticamente anonimi i dati. |
@@ -54,7 +55,9 @@
 | **GPP / TCF** | Protocolli/framework per segnali privacy, non garanzie di conformità. |
 | **Incrementalità** | Risultato aggiuntivo causato dalla campagna rispetto a un controfattuale. |
 | **Kafka / Redpanda** | Broker di eventi: i messaggi si accodano in **topic** divisi in partizioni e restano leggibili da più consumatori, ognuno dalla sua posizione (offset). Redpanda parla il protocollo di Kafka. |
+| **Duplicazione: variazione e replica** | La stessa opportunità inviata più volte allo stesso compratore: per percorsi o con contenuti diversi (variazione) o in copie identiche (replica). Si riconosce da `source.tid`. |
 | **Consumer group** | Gruppo di lettori di un topic Kafka che si dividono le partizioni e ricordano fin dove hanno letto (offset committati): un riavvio riparte da lì. |
+| **GPID / tagid** | Identificativo dello spazio pubblicitario nella richiesta: uno per ogni spazio reale. |
 | **GIVT / SIVT** | General e Sophisticated Invalid Traffic: il primo si filtra con elenchi e regole semplici (bot dichiarati), il secondo richiede analisi del comportamento. |
 | **IVT** | Invalid Traffic: traffico non valido per la misura, anche non fraudolento. |
 | **ROAS** | Ricavi attribuiti / spesa pubblicitaria; non misura il profitto o la causalità. |
@@ -65,4 +68,4 @@
 
 ---
 
-Indietro: [11. Standard e fonti](11-standard-e-fonti.md) · [Indice](../README.md)
+Indietro: [12. Best practice programmatiche](12-best-practice-programmatiche.md) · [Indice](../README.md)
