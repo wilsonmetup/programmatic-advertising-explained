@@ -29,6 +29,10 @@ Le pagine e i rami GitHub possono cambiare: per un'integrazione fissare release,
 - [Redpanda HTTP Proxy](https://docs.redpanda.com/current/develop/http-proxy/): `POST /topics/<topic>` con
   `Content-Type: application/vnd.kafka.json.v2+json`, risposta con gli offset per partizione; è la strada usata dal
   laboratorio per pubblicare gli eventi senza un client Kafka.
+- [ClickHouse Kafka engine](https://clickhouse.com/docs/engines/table-engines/integrations/kafka) e
+  [interfaccia HTTP](https://clickhouse.com/docs/interfaces/http): come il laboratorio legge i topic e come la
+  dashboard interroga ClickHouse con parametri lato server.
+- [franz-go](https://github.com/twmb/franz-go): client Kafka in Go usato dall'antifrode per il consumer group.
 - [Open Measurement](https://iabtechlab.com/standards/open-measurement-sdk/): partire dal progetto e dalla
   documentazione della specifica integrazione; disponibilità e certificazione dipendono da ambiente e versione.
 

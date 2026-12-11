@@ -39,7 +39,8 @@ La cartella [`lab/`](lab/README.md) contiene una filiera programmatic in miniatu
 - **`http://programmaticadvertising.dashboard.local`** (Laravel): vendite, acquisti e transazioni da MySQL, con la
   radiografia di ogni singola asta;
 - **Redpanda**, compatibile Kafka, come bus degli eventi: aste, decisioni dell'ad server, impression, viewable e
-  clic pubblicati su tre topic, fuori dal percorso dell'asta;
+  clic pubblicati su tre topic, fuori dal percorso dell'asta; li leggono un servizio **antifrode** che riconosce una
+  click-farm dal comportamento (SIVT) e **ClickHouse**, che alimenta la scheda Qualità della dashboard;
 - **nginx** come unico ingresso, tutto avviato con Docker Compose.
 
 ```bash

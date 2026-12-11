@@ -50,6 +50,9 @@ ads.txt e schain da soli non permettono di ricostruire questi importi: servono c
 
 - **IVT (Invalid Traffic)**: traffico non valido per la misura pubblicitaria. Include anche bot leciti, come crawler,
   oltre a traffico fraudolento. GIVT e SIVT distinguono in generale filtraggio ordinario e rilevazione sofisticata.
+  Nel [laboratorio](../lab/README.md#10-click-farm-e-antifrode-sivt) i bot dichiarati si scartano prima dell'asta
+  (GIVT); una click-farm con user agent da browser passa e la riconosce dopo, dal comportamento, un servizio che
+  legge gli eventi dal bus (SIVT). Le impression trovate dopo sono già fatturate: diventano un rimborso.
 - **Domain/app spoofing**: l'inventory si presenta come un altro sito o un'altra app; verificare identità e filiera.
 - **Ad stacking / pixel stuffing**: annunci sovrapposti o compressi in spazi non realmente visibili.
 - **Malvertising**: creatività malevole, redirect abusivi o download indesiderati; servono controlli sulla creatività,

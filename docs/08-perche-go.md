@@ -53,6 +53,8 @@ Lo stesso schema vale per il **bus degli eventi**: exchange e ad server pubblica
 **Redpanda** (compatibile Kafka) tramite il suo HTTP proxy, con una coda in memoria e lotti per topic. Se il broker è
 giù l'asta non rallenta: i lotti falliti si contano come scartati. Nel laboratorio, con Redpanda spento, la latenza
 mediana è rimasta la stessa e MySQL ha registrato tutte le aste ([esperimento 9](../lab/README.md#9-il-bus-degli-eventi)).
+Dal bus leggono due consumatori indipendenti, ognuno col suo consumer group e i suoi offset: l'antifrode in Go e
+ClickHouse ([esperimento 10](../lab/README.md#10-click-farm-e-antifrode-sivt)).
 
 ---
 

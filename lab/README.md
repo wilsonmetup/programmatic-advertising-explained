@@ -5,7 +5,8 @@ in tempo reale. Ogni volta che una pagina si apre, ogni slot va all'asta: l'**ad
 bidding fra tre SSP, ognuna con il suo Ad Exchange; tre DSP, DMP e Trading Desk comprano. Sono servizi Go in container
 separati e si parlano con un sottoinsieme di **OpenRTB**. Le transazioni finiscono in
 **MySQL** e si guardano nella **dashboard** Laravel (`http://programmaticadvertising.dashboard.local`); le stesse
-aste, decisioni ed eventi passano anche su **Redpanda**, il bus degli eventi compatibile Kafka. **nginx** è l'unico
+aste, decisioni ed eventi passano anche su **Redpanda**, il bus degli eventi compatibile Kafka, da cui li leggono un
+servizio **antifrode** (traffico non valido sofisticato, SIVT) e **ClickHouse** per l'analisi. **nginx** è l'unico
 ingresso HTTP.
 
 ```mermaid
@@ -30,7 +31,11 @@ flowchart LR
     A & BE & L -.->|ads.txt e sellers.json,<br/>ogni 30 s| GZ & SA & XA
     AS & XA & XB & XC -.->|registro a lotti| MY[(MySQL)]
     AS & XA & XB & XC -.->|eventi a lotti,<br/>HTTP proxy| RP[(Redpanda<br/>auction.events<br/>ad.decisions, ad.events)]
+    RP -->|ad.events,<br/>consumer group| AF[antifrode<br/>SIVT]
+    AF -->|fraud.alerts| RP
+    RP -->|Kafka engine| CH[(ClickHouse)]
     DB --> MY
+    DB --> CH
 ```
 
 ## Avvio
@@ -51,7 +56,7 @@ Serve solo Docker: Go, Node e PHP girano nei container.
    `curl -s -o /dev/null -w '%{time_namelookup}\n' http://gazzetta.local/`.
 
 2. Le credenziali stanno in `lab/.env` (fuori da git): copia [`.env.example`](.env.example) e scegli password, chiave
-   Laravel (`base64:` + 32 byte casuali) e utente della dashboard.
+   Laravel (`base64:` + 32 byte casuali), utente della dashboard e password di ClickHouse (`CLICKHOUSE_PASSWORD`).
    MySQL legge `MYSQL_PASSWORD` e `MYSQL_ROOT_PASSWORD` **solo alla prima creazione del volume**: se le cambi dopo,
    dashboard ed exchange ricevono «Access denied» e nginx risponde 502. Ricomincia da zero con
    `docker compose down -v`, oppure cambia la password anche dentro MySQL con `ALTER USER`.
@@ -110,7 +115,9 @@ acquisti.
   in waterfall, chi vince l'opportunità finale, esiti delle aste interne per SSP.
 - **Investitore**: impression fatturate, viewable, vCPM, CTR, conversioni; per campagna spesa, CPA, ROAS e pacing.
 - **Qualità e filiera**: bot scartati, vendite della SSP contraffatta, ads.txt e sellers.json come li vede la cache di
-  una DSP, richieste rifiutate per motivo e per DSP.
+  una DSP, richieste rifiutate per motivo e per DSP; **antifrode sul bus** (da ClickHouse): utenti segnalati, impression e
+  clic non validi, euro fatturati su traffico non valido per campagna, e il confronto fra aste nel registro MySQL e aste
+  arrivate dal bus.
 - **Radiografia di un'asta** (clic su una transazione): ogni offerta nel tempo rispetto al taglio dell'exchange e a
   `tmax`, come si forma il prezzo (secondo prezzo, floor + 0,01 se c'è un solo offerente, primo prezzo), esito di
   ogni DSP.
@@ -129,6 +136,8 @@ riavvio.
 | **Filiera** | [`internal/supply`](internal/supply/supply.go) | ads.txt, sellers.json e schain, bot dichiarati (GIVT), SPO; cache dei file pubblici ricaricata fuori dall'asta. |
 | **Registro** | [`internal/ledger`](internal/ledger/ledger.go) | Coda in memoria e scritture **a lotti** su MySQL (200 aste o 250 ms), fuori dal percorso dell'asta. Se MySQL rallenta l'asta non aspetta: i record in eccesso si scartano e si contano (`/stats` → `registro_mysql`). |
 | **Bus degli eventi** | [`internal/bus`](internal/bus/bus.go) + Redpanda | Gli exchange pubblicano ogni asta su `auction.events`, l'ad server ogni decisione su `ad.decisions` e impression, viewable e clic su `ad.events`. Stesso schema del registro: coda in memoria, lotti per topic (200 messaggi o 250 ms) inviati all'**HTTP proxy** di Redpanda, chiave = id dell'opportunità. Se Redpanda è giù l'asta non aspetta: dopo tre tentativi il lotto si scarta e si conta (`/stats` → `bus_redpanda`). |
+| **Antifrode** | [`cmd/antifrode`](cmd/antifrode/main.go) + [`internal/antifrode`](internal/antifrode/rules.go) | Consumer group Kafka (`antifrode`, client [franz-go](https://github.com/twmb/franz-go)) su `ad.events`. Per utente: almeno 10 clic in un minuto (`raffica_clic`) o CTR ≥ 50% su almeno 5 impression in dieci minuti (`ctr_anomalo`); segnala ogni evento dell'utente nella finestra e pubblica gli allarmi su `fraud.alerts`, con id `tid:tipo` (una rilettura non li duplica). |
+| **Analisi** | [`clickhouse/schema.sql`](clickhouse/schema.sql) | ClickHouse legge i quattro topic con tabelle Kafka engine, ognuna col suo consumer group, e li scrive in tabelle MergeTree; la vista `ivt_by_campaign` incrocia eventi e allarmi. La scheda Qualità lo interroga via HTTP. |
 | **DSP** | [`cmd/dsp`](cmd/dsp/main.go) | Tre istanze (`alfa`, `beta`, `lenta`). Verifica la filiera, segmenti dalla DMP entro 15 ms solo col consenso, campagne dal Trading Desk, deal, frequency cap, pacing, sezioni escluse, bid shading −15% al primo prezzo; spende alla billing notice. |
 | **DMP** | [`cmd/dmp`](cmd/dmp/main.go) | Normalizza eventi first e third party in segmenti (`tifoso-calcio`, `appassionato-motori`, `runner`, `geo-milano`…). Riceve gli eventi dal sito via nginx. |
 | **Trading Desk** | [`cmd/tradingdesk`](cmd/tradingdesk/main.go) | Otto campagne di investitori immaginari (maglie, scarpe, auto, caschi, smartphone, bibita, racchette, banca), con target, CPM, budget, deal, cap, pacing e sezioni escluse; riceve i pixel di visita e acquisto e calcola CPA e ROAS. |
@@ -257,6 +266,47 @@ torna. Pubblicati + scartati = aste.
 La chiave del messaggio (`tid` o `request_id`) manda tutti i messaggi di un'opportunità sulla stessa partizione, quindi
 nello stesso ordine in cui sono stati scritti.
 
+### 10. Click-farm e antifrode (SIVT)
+
+I bot dichiarati li ferma l'ad server prima dell'asta (GIVT). Una click-farm invece usa un user agent da browser e passa:
+la si riconosce solo dal comportamento, guardando il flusso degli eventi. Il simulatore la imita con
+`CLICKFARM_RATE` (5% per default): richieste da due utenti, `u-farm-1` e `u-farm-2`, che a ogni impression vinta
+cliccano.
+
+```bash
+CLICKFARM_RATE=0 docker compose --profile simulazione run --rm publisher   # controprova
+docker compose --profile simulazione run --rm publisher                    # con la click-farm
+curl -s localhost:8089/stats | python3 -m json.tool
+docker compose exec redpanda rpk topic consume fraud.alerts -n 3
+docker compose exec redpanda rpk group describe antifrode                  # offset e lag del consumer
+```
+
+Poi la scheda **Qualità e filiera** della dashboard, o direttamente ClickHouse:
+
+```bash
+docker compose exec clickhouse sh -c \
+  'clickhouse-client --user lab --password "$CLICKHOUSE_PASSWORD" -q "SELECT * FROM lab.ivt_by_campaign ORDER BY invalid_eur DESC"'
+```
+
+Misura dell'11 dicembre 2026, 300 richieste. Soglie fissate prima della misura. Controprova senza farm: 394 eventi, 0
+allarmi (il lettore vero con più clic era a 3 su 26 impression, 11,5%). Con la farm al 5%: `u-farm-1` (7 impression, 7
+clic) segnalato da `ctr_anomalo`, 14 eventi e 0,016 € fatturati su traffico non valido; nessun lettore vero segnalato.
+`u-farm-2` è **sfuggito**: 3 impression, sotto il minimo di 5. È il limite delle regole per utente: account a basso
+volume, o id che cambiano a ogni richiesta, non accumulano abbastanza segnale. Nella realtà si incrociano anche IP,
+dispositivo, tempi fra impression e clic.
+
+Le impression segnalate sono già state fatturate: l'antifrode lavora dopo l'asta. Nella realtà il traffico non valido
+trovato dopo diventa un rimborso fra le parti; qui si vede quanto vale per campagna.
+
+Due prove sul consumer group: riavviato l'antifrode (`docker compose restart antifrode`), riparte dagli offset
+committati (0 eventi riletti, 14 allarmi restano 14). Per leggere si usa il **protocollo Kafka** e non l'HTTP proxy:
+con Redpanda v24.2 un consumer nuovo creato dal proxy riparte da `auto.offset.reset` anche se il gruppo ha offset
+committati, quindi a ogni riavvio rileggerebbe tutto.
+
+La dashboard confronta anche le aste nel registro MySQL e quelle arrivate dal bus nello stesso periodo. Su due ore
+mancavano 158 aste in ClickHouse: 18 di prima che il bus esistesse e 140 perse nella controprova con Redpanda spento
+(esperimento 9). Dopo, minuto per minuto, i conteggi coincidono.
+
 ## Porte
 
 | Servizio | Indirizzo |
@@ -266,6 +316,8 @@ nello stesso ordine in cui sono stati scritti.
 | ssp-a / exchange-a, -b, -c | `127.0.0.1:8081` / `127.0.0.1:8080`, `:8083`, `:8084` (`/stats`, `/sellers.json`) |
 | DMP / Trading Desk | `127.0.0.1:8085` / `127.0.0.1:8086` |
 | MySQL | `127.0.0.1:3307`, database `programmatic`, utente `lab` |
+| Antifrode | `127.0.0.1:8089` (`/stats`) |
+| ClickHouse | HTTP `127.0.0.1:8123`, utente `lab`, password `CLICKHOUSE_PASSWORD`, database `lab` |
 | Redpanda | Kafka `127.0.0.1:9092`, HTTP proxy `127.0.0.1:8088` (nella rete dei container `redpanda:8082`), admin `127.0.0.1:9644` |
 
 Redpanda annuncia il broker come `redpanda:9092`, il nome nella rete dei container: un client Kafka sull'host
@@ -276,8 +328,12 @@ dall'HTTP proxy sulla 8088. Il proxy non è sulla 8082 dell'host perché quella 
 
 ```bash
 docker run --rm -v "$PWD":/src -w /src golang:1.27-alpine go test ./...           # regole d'asta
-docker run --rm -v "$PWD/dashboard":/app -w /app composer:2 php artisan test      # dashboard
+docker run --rm -v "$PWD/dashboard":/src:ro composer:2 sh -c \
+  'mkdir /w && cp -r /src/. /w && cd /w && mkdir -p tests/Unit && cp .env.example .env &&
+   composer install -q && php artisan key:generate -q && php artisan test'              # dashboard
 ```
+
+La dashboard si prova in una copia dentro il container: `vendor/` esiste solo nell'immagine, non nella cartella.
 
 I test Go girano anche a ogni `docker compose build`.
 
@@ -285,10 +341,12 @@ I test Go girano anche a ogni `docker compose build`.
 
 È un laboratorio didattico, non un ad tech di produzione: una sola impression per richiesta; consenso come stringa
 didattica (`lab-tcf-v1:1|0`), non una TC string TCF; viewability misurata nel browser del lab e simulata dal
-simulatore; GIVT con un elenco di parole nel user agent (nessun SIVT); ads.txt e sellers.json senza firme né
+simulatore; GIVT con un elenco di parole nel user agent; SIVT con due sole regole per utente (sfuggono id a basso volume o che
+cambiano); ads.txt e sellers.json senza firme né
 certificazioni; campagne, budget, frequency cap e spesa del Trading Desk tenuti in memoria e riallineati ogni secondo
 (una DSP può sforare di poche impression); Redpanda con un solo broker, replica 1, `--mode=dev-container`, un core
-e 1 GB (senza `--memory` Seastar si dimensiona sulla RAM dell'host, non del container), topic tenuti 24 ore. I risultati simulati non dimostrano conformità OpenRTB completa né
+e 1 GB (senza `--memory` Seastar si dimensiona sulla RAM dell'host, non del container), topic tenuti 24 ore; ClickHouse a un nodo, senza
+scadenza dei dati; lo stato dell'antifrode (finestre per utente) è in memoria e si riparte vuoti a ogni riavvio. I risultati simulati non dimostrano conformità OpenRTB completa né
 performance commerciali. Vedi [dal bid alla conversione](../docs/09-dalla-campagna-alla-misurazione.md) e
 [controlli di filiera](../docs/10-supply-chain-e-qualita.md).
 

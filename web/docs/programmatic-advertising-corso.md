@@ -912,7 +912,7 @@ Prima dell’avvio configura .env: MYSQL\_PASSWORD, MYSQL\_ROOT\_PASSWORD, APP\_
 ::1 programmaticadvertising.dashboard.local
 ```
 
-Apri i due domini HTTP. Porte locali: ad server 8082, exchange-a 8080, exchange-b 8083, exchange-c 8084, ssp-a 8081 (ssp-b, ssp-c e la contraffatta ssp-x solo nella rete Docker), DMP 8085, Trading Desk 8086, MySQL 3307, Redpanda 9092 (Kafka) e 8088 (HTTP proxy). Se cambi password MySQL dopo la creazione del volume, aggiorna anche l’account nel DB; non cancellare il volume se vuoi conservare dati.
+Apri i due domini HTTP. Porte locali: ad server 8082, exchange-a 8080, exchange-b 8083, exchange-c 8084, ssp-a 8081 (ssp-b, ssp-c e la contraffatta ssp-x solo nella rete Docker), DMP 8085, Trading Desk 8086, MySQL 3307, Redpanda 9092 (Kafka) e 8088 (HTTP proxy), antifrode 8089, ClickHouse 8123. Se cambi password MySQL dopo la creazione del volume, aggiorna anche l’account nel DB; non cancellare il volume se vuoi conservare dati.
 
 ### 9.2 Percorso di una richiesta
 
@@ -1035,7 +1035,7 @@ I test verificano First/Second Price, unico offerente, floor, parità, timeout, 
 
 ### 9.7 Mappa dei file e limiti di produzione
 
-Leggi `lab/cmd/ssp/main.go` (inventory), `cmd/adexchange/main.go` (orchestrazione), `internal/auction/auction.go` (regole), `cmd/dsp/main.go` (prezzo), `cmd/dmp/main.go` (segmenti), `cmd/tradingdesk/main.go` (campagne), `internal/ledger/ledger.go` (persistenza), `internal/bus/bus.go` (eventi su Redpanda), `internal/httpx/httpx.go` (HTTP), `internal/openrtb/openrtb.go` (tipi), `gazzetta/components/AdSlot.tsx` (rendering), `dashboard/app/Support/MarketStats.php` (KPI), `cmd/adserver/main.go` (header bidding ed eventi), `internal/mediation/mediation.go` (header bidding e waterfall), `internal/supply/supply.go` (ads.txt, sellers.json, schain, GIVT, SPO), `cmd/publisher/` (simulatore), `dashboard/app/Support/Lenses.php` (schede Editore, Investitore, Qualità).
+Leggi `lab/cmd/ssp/main.go` (inventory), `cmd/adexchange/main.go` (orchestrazione), `internal/auction/auction.go` (regole), `cmd/dsp/main.go` (prezzo), `cmd/dmp/main.go` (segmenti), `cmd/tradingdesk/main.go` (campagne), `internal/ledger/ledger.go` (persistenza), `internal/bus/bus.go` (eventi su Redpanda), `internal/antifrode/rules.go` (regole SIVT), `clickhouse/schema.sql` (analisi dal bus), `internal/httpx/httpx.go` (HTTP), `internal/openrtb/openrtb.go` (tipi), `gazzetta/components/AdSlot.tsx` (rendering), `dashboard/app/Support/MarketStats.php` (KPI), `cmd/adserver/main.go` (header bidding ed eventi), `internal/mediation/mediation.go` (header bidding e waterfall), `internal/supply/supply.go` (ads.txt, sellers.json, schain, GIVT, SPO), `cmd/publisher/` (simulatore), `dashboard/app/Support/Lenses.php` (schede Editore, Investitore, Qualità).
 
 Il lab implementa header bidding server-side con tre SSP, PMP e preferred deal, CMP con consenso, cookie sync parziale, frequency cap, pacing even, eventi win/impression/viewable/clic con billing notice, pixel di visita e acquisto, ads.txt/sellers.json/schain, filtro GIVT, SPO e brand suitability. Restano semplificazioni volute: consenso come stringa didattica (non TCF), viewability misurata solo nel browser del lab e simulata dal simulatore, GIVT con un elenco di parole (nessun SIVT), file di filiera senza firme, nessun ML, budget e profili in memoria, possibile perdita di record. Per produzione: budget atomico distribuito, eventi persistenti e idempotenti, privacy, autenticazione, precisione monetaria, timeout rigorosi (time.Sleep non coopera con cancellazione), misurazione e osservabilità. Estendere progressivamente questi componenti costituisce un ottimo esercizio.
 
@@ -1088,6 +1088,17 @@ docker compose start redpanda
 ```
 
 Misura dell’11 dicembre 2026, 200 richieste del simulatore: 583 aste = 583 messaggi su `auction.events` = 583 righe in `auctions`; con Redpanda spento la latenza mediana non cambia e MySQL registra tutte le aste.
+
+Dal bus leggono due consumatori indipendenti, ognuno col suo **consumer group** e i suoi offset. L’**antifrode** (`cmd/antifrode`) legge `ad.events` col protocollo Kafka e cerca il traffico non valido sofisticato (SIVT): una click-farm usa un user agent da browser e passa il filtro dei bot dichiarati, ma clicca troppo. Regole per utente: almeno 10 clic in un minuto, o CTR ≥ 50% su almeno 5 impression in dieci minuti; gli allarmi vanno su `fraud.alerts`. **ClickHouse** legge tutti i topic con il Kafka engine e alimenta la sezione antifrode della scheda Qualità: euro fatturati su traffico non valido per campagna, e confronto fra aste nel registro MySQL e aste arrivate dal bus.
+
+```bash
+CLICKFARM_RATE=0 docker compose --profile simulazione run --rm publisher   # controprova
+docker compose --profile simulazione run --rm publisher                    # click-farm al 5%
+curl -s localhost:8089/stats
+docker compose exec redpanda rpk group describe antifrode
+```
+
+Misura dell’11 dicembre 2026, 300 richieste: senza click-farm 0 allarmi su 394 eventi; con `CLICKFARM_RATE=5` segnalato `u-farm-1` (7 impression, 7 clic), nessun lettore vero; `u-farm-2` sfugge con 3 impression, sotto il minimo di 5: è il limite delle regole per utente. Riavviato, l’antifrode riparte dagli offset committati senza duplicare allarmi.
 
 ### Verifica della lezione 9
 

@@ -54,6 +54,8 @@
 | **GPP / TCF** | Protocolli/framework per segnali privacy, non garanzie di conformità. |
 | **Incrementalità** | Risultato aggiuntivo causato dalla campagna rispetto a un controfattuale. |
 | **Kafka / Redpanda** | Broker di eventi: i messaggi si accodano in **topic** divisi in partizioni e restano leggibili da più consumatori, ognuno dalla sua posizione (offset). Redpanda parla il protocollo di Kafka. |
+| **Consumer group** | Gruppo di lettori di un topic Kafka che si dividono le partizioni e ricordano fin dove hanno letto (offset committati): un riavvio riparte da lì. |
+| **GIVT / SIVT** | General e Sophisticated Invalid Traffic: il primo si filtra con elenchi e regole semplici (bot dichiarati), il secondo richiede analisi del comportamento. |
 | **IVT** | Invalid Traffic: traffico non valido per la misura, anche non fraudolento. |
 | **ROAS** | Ricavi attribuiti / spesa pubblicitaria; non misura il profitto o la causalità. |
 | **schain** | SupplyChain object: nodi del percorso di vendita dichiarato nella richiesta. |
