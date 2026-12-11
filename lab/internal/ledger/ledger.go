@@ -76,6 +76,7 @@ type Decision struct {
 type Event struct {
 	TID        string    `json:"tid"`
 	Type       string    `json:"type"`
+	UserID     string    `json:"user_id"`
 	Measurable bool      `json:"measurable"`
 	SSP        string    `json:"ssp"`
 	DSP        string    `json:"dsp"`

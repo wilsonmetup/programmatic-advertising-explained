@@ -37,6 +37,13 @@
       <p class="muted" style="font-size:12px" id="q-upd"></p></div>
     <div class="card"><h2>Perché le DSP non hanno offerto</h2><div id="q-why"></div></div>
   </section>
+  <section class="card scroll" id="q-sivt"><h2>Antifrode sul bus (SIVT): utenti che passano il filtro dei bot ma non si comportano da persone</h2>
+    <div class="kpi" id="q-sivt-kpi" style="grid-template-columns:repeat(4,minmax(0,1fr));padding:0;margin-bottom:12px"></div>
+    <div class="two" style="padding:0">
+      <div><h2>Utenti segnalati</h2><table><thead><tr><th>utente</th><th>regola</th><th class="n">eventi segnalati</th><th class="n">€ non validi</th></tr></thead><tbody id="q-sivt-users"></tbody></table></div>
+      <div><h2>Per campagna</h2><table><thead><tr><th>campagna</th><th class="n">fatturate</th><th class="n">non valide</th><th class="n">speso €</th><th class="n">€ non validi</th></tr></thead><tbody id="q-sivt-camp"></tbody></table></div>
+    </div>
+    <p class="muted" style="font-size:12px">Il servizio antifrode legge <code>ad.events</code> da Redpanda come consumer group e pubblica gli allarmi su <code>fraud.alerts</code>; ClickHouse consuma entrambi i topic. Regole: almeno 10 clic in un minuto, oppure CTR ≥ 50% su almeno 5 impression in dieci minuti. Le impression segnalate sono già fatturate: nella realtà diventano un rimborso.</p></section>
   <section class="card scroll"><h2>Verifica di filiera per DSP</h2>
     <table><thead><tr><th>DSP</th><th>verifica</th><th>SPO</th><th class="n">richieste</th><th class="n">non autorizzate</th><th class="n">nodo non verificabile</th><th class="n">SPO</th><th class="n">bot</th><th class="n">altro</th></tr></thead><tbody id="q-dsp"></tbody></table></section>
 </main>
@@ -128,6 +135,26 @@ function quality(q) {
   $('q-dsp').innerHTML = ds.length ? ds.map(([n, s]) => { const r = s.rifiutate || {}; const other = Object.entries(r).filter(([k]) => !WHY.some(([w]) => w === k)).reduce((a, [, v]) => a + v, 0);
     return `<tr><td><i class="dot" style="background:${DSPC[n] || 'var(--ink2)'}"></i>${esc(n)}</td><td>${s.verifica_filiera ? '<span class="badge ok">✓ attiva</span>' : '<span class="badge ko">✕ spenta</span>'}</td><td>${s.spo ? '✓ attiva' : 'spenta'}</td><td class="n">${int(s.richieste || 0)}</td><td class="n">${int(r.non_autorizzato || 0)}</td><td class="n">${int(r.nodo_non_verificabile || 0)}</td><td class="n">${int(r.spo || 0)}</td><td class="n">${int(r.givt || 0)}</td><td class="n">${int(other)}</td></tr>`; }).join('')
     : '<tr><td colspan="9" class="muted">Nessuna DSP raggiungibile.</td></tr>';
+  sivt(q.sivt || {});
+}
+
+function sivt(s) {
+  if (!s.disponibile) {
+    $('q-sivt-kpi').innerHTML = '<div class="card empty">ClickHouse non raggiungibile: l\'antifrode continua a lavorare sul bus, qui non si vede.</div>';
+    $('q-sivt-users').innerHTML = $('q-sivt-camp').innerHTML = '';
+    return;
+  }
+  const b = s.bus, same = b.aste_mysql === b.aste_clickhouse;
+  $('q-sivt-kpi').innerHTML = [
+    tile('Utenti segnalati', int(s.utenti.length), s.utenti.length ? 'comportamento da click-farm' : 'nessun comportamento sospetto'),
+    tile('Impression non valide', `${int(s.impression_invalide)} su ${int(s.impression)}`, `€ ${fmt(s.invalido_eur, 4)} su € ${fmt(s.speso_eur, 4)} fatturati (${fmt(s.invalido_pct, 1)}%)`),
+    tile('Clic non validi', `${int(s.clic_invalidi)} su ${int(s.clic)}`, s.clic ? `${fmt(100 * s.clic_invalidi / s.clic, 0)}% dei clic` : 'nessun clic'),
+    tile('Aste: registro e bus', same ? '<span class="badge ok">✓ ' + int(b.aste_mysql) + '</span>' : `<span class="badge ko">${int(b.aste_mysql)} ≠ ${int(b.aste_clickhouse)}</span>`, 'MySQL e ClickHouse nello stesso periodo'),
+  ].join('');
+  $('q-sivt-users').innerHTML = s.utenti.length ? s.utenti.map(u => `<tr><td>${esc(u.utente)}</td><td>${esc(u.regola === 'ctr_anomalo' ? 'CTR anomalo' : u.regola === 'raffica_clic' ? 'raffica di clic' : u.regola)}</td><td class="n">${int(u.eventi)}</td><td class="n">${fmt(u.invalido_eur, 4)}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="muted">Nessun utente segnalato nel periodo. Per vederne: <code>CLICKFARM_RATE=5</code> col simulatore.</td></tr>';
+  $('q-sivt-camp').innerHTML = s.campagne.length ? s.campagne.map(c => `<tr><td>${esc(c.campagna)}</td><td class="n">${int(c.impression)}</td><td class="n">${int(c.invalide)}</td><td class="n">${fmt(c.speso_eur, 4)}</td><td class="n">${c.invalido_eur ? '<b>' + fmt(c.invalido_eur, 4) + '</b>' : fmt(0, 4)}</td></tr>`).join('')
+    : '<tr><td colspan="5" class="muted">Nessuna impression nel periodo.</td></tr>';
 }
 
 async function load() {

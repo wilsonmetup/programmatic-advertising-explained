@@ -47,6 +47,8 @@ const (
 	botUA   = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
 )
 
+var farmUsers = []string{"u-farm-1", "u-farm-2"}
+
 var users = []string{"u-001", "u-002", "u-003", "u-004", "u-005", "u-006", "u-007", "u-sconosciuto-1", "u-sconosciuto-2", ""}
 
 func main() {
@@ -61,6 +63,7 @@ func main() {
 	botRate := httpx.EnvInt("BOT_RATE", 0)
 	spoofRate := httpx.EnvInt("SPOOF_RATE", 0)
 	spoofURL := httpx.Env("SPOOF_URL", "")
+	farmRate := httpx.EnvInt("CLICKFARM_RATE", 0)
 	_, dspStats := httpx.Pairs(httpx.Env("DSP_STATS", "alfa=http://dsp-alfa:8090,beta=http://dsp-beta:8090,lenta=http://dsp-lenta:8090"))
 	rng := rand.New(rand.NewSource(int64(httpx.EnvInt("SEED", 42))))
 
@@ -78,6 +81,13 @@ func main() {
 	for i := range jobs {
 		p := pages[rng.Intn(len(pages))]
 		jobs[i] = job{p.site, p.slot, users[rng.Intn(len(users))], sections[rng.Intn(len(sections))], rng.Intn(100) < consentRate, rng.Intn(100) < botRate}
+	}
+	farm := make([]bool, n)
+	farmRng := rand.New(rand.NewSource(int64(httpx.EnvInt("SEED", 42)) + 1))
+	for i := range jobs {
+		if farm[i] = farmRng.Intn(100) < farmRate; farm[i] {
+			jobs[i].user, jobs[i].consent, jobs[i].bot = farmUsers[farmRng.Intn(len(farmUsers))], true, false
+		}
 	}
 
 	results := make([]adResult, n)
@@ -109,7 +119,7 @@ func main() {
 	wg.Wait()
 	wall := time.Since(start)
 	spoofed, spoofSold := spoof(spoofURL, n*spoofRate/100, rng)
-	f := behave(ssp, td, plan(results, rng), conc)
+	f := behave(ssp, td, plan(results, farm, rng), conc)
 
 	fmt.Printf("\n=== Prime %d aste (una per impression) ===\n\n", show)
 	for _, r := range results[:min(show, n)] {
@@ -160,6 +170,9 @@ func main() {
 	fmt.Printf("dopo la vittoria: impression %d, misurabili %d, viewable %d (%.0f%% delle misurabili), clic %d, visite %d, acquisti %d\n",
 		f.Impressions, f.Measurable, f.Viewable, 100*float64(f.Viewable)/float64(max(f.Measurable, 1)), f.Clicks, f.Visits, f.Purchases)
 	fmt.Printf("traffico non valido (GIVT): %d richieste da bot dichiarati, scartate prima dell'asta e mai fatturate\n", givt)
+	if farmed := count(farm); farmed > 0 {
+		fmt.Printf("click-farm (SIVT): %d richieste con user agent umano, passano il filtro GIVT: le segnala l'antifrode sul bus (fraud.alerts)\n", farmed)
+	}
 	fmt.Printf("SSP contraffatta (ssp-x si spaccia per gazzetta.local): %d richieste, vendute %d\n", spoofed, spoofSold)
 	fmt.Printf("latenza vista dall'editore (ms): p50 %.1f  p95 %.1f  p99 %.1f  max %.1f\n", q(.50), q(.95), q(.99), q(1))
 
@@ -243,6 +256,16 @@ func continuous(ssp, mode string, consentRate, rate int, rng *rand.Rand) {
 			}()
 		}
 	}
+}
+
+func count(flags []bool) int {
+	n := 0
+	for _, f := range flags {
+		if f {
+			n++
+		}
+	}
+	return n
 }
 
 func ecpm(revenue float64, sold int) float64 {

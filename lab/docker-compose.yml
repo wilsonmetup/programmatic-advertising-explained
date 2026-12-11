@@ -1,4 +1,4 @@
-# Filiera del Programmatic Advertising su gazzetta.local: ad server dell'editore, tre SSP con il loro exchange, tre DSP che verificano la filiera, una SSP contraffatta; nginx unico ingresso; Redpanda come bus degli eventi.
+# Filiera del Programmatic Advertising su gazzetta.local: ad server dell'editore, tre SSP con il loro exchange, tre DSP che verificano la filiera, una SSP contraffatta; nginx unico ingresso; Redpanda come bus degli eventi, letto da antifrode e ClickHouse.
 x-app: &app
   build: .
   image: programmatic-lab:latest
@@ -75,11 +75,34 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        for t in auction.events ad.decisions ad.events; do
+        for t in auction.events ad.decisions ad.events fraud.alerts; do
         rpk topic create "$$t" -X brokers=redpanda:9092 -p 3 -r 1 -c retention.ms=86400000;
         rpk topic describe "$$t" -X brokers=redpanda:9092 > /dev/null || exit 1;
         done
     depends_on: { redpanda: { condition: service_healthy } }
+
+  antifrode:
+    <<: *app
+    command: ["antifrode"]
+    environment: { ADDR: ":8089", KAFKA_BROKERS: "redpanda:9092", BUS_URL: http://redpanda:8082 }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8089/healthz"], interval: 2s, retries: 15 }
+    ports: ["127.0.0.1:8089:8089"]
+    depends_on: { redpanda-init: { condition: service_completed_successfully } }
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: lab
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?manca lab/.env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
+    ports: ["127.0.0.1:8123:8123"]
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./clickhouse/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    ulimits: { nofile: { soft: 262144, hard: 262144 } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"], interval: 3s, retries: 40 }
+    depends_on: { redpanda-init: { condition: service_completed_successfully } }
 
   dmp:
     <<: *app
@@ -231,9 +254,12 @@ services:
       CACHE_STORE: database
       QUEUE_CONNECTION: sync
       TRADING_DESK_URL: http://trading-desk:8086
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: lab
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?manca lab/.env}
       DASHBOARD_USER: ${DASHBOARD_USER:?manca lab/.env}
       DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?manca lab/.env}
-    depends_on: { mysql: { condition: service_healthy } }
+    depends_on: { mysql: { condition: service_healthy }, clickhouse: { condition: service_healthy } }
 
   nginx:
     image: nginx:stable-alpine
@@ -262,6 +288,7 @@ services:
       BOT_RATE: "${BOT_RATE:-5}"
       SPOOF_RATE: "${SPOOF_RATE:-5}"
       SPOOF_URL: http://ssp-x:8081
+      CLICKFARM_RATE: "${CLICKFARM_RATE:-5}"
     depends_on: { adserver: { condition: service_healthy }, ssp-x: { condition: service_healthy } }
 
   traffico:
@@ -287,4 +314,5 @@ services:
 volumes:
   mysql-data:
   redpanda-data:
+  clickhouse-data:
   dozzle_data:

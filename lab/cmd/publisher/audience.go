@@ -31,13 +31,18 @@ type action struct {
 	render, measurable, view, click, visit, buy bool
 }
 
-func plan(results []adResult, rng *rand.Rand) []action {
+func plan(results []adResult, farm []bool, rng *rand.Rand) []action {
 	var out []action
-	for _, r := range results {
+	for i, r := range results {
 		if !r.Venduto || r.ID == "" {
 			continue
 		}
 		a := action{tid: r.ID, campaign: r.Campagna, slot: r.Slot}
+		if farm[i] {
+			a.render, a.measurable, a.click = true, true, true
+			out = append(out, a)
+			continue
+		}
 		a.render = rng.Float64() < renderRate
 		a.measurable = a.render && rng.Float64() < measurableRate
 		a.view = a.measurable && rng.Float64() < viewRate[r.Slot]

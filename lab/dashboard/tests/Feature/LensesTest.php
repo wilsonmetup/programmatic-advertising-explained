@@ -133,11 +133,67 @@ class LensesTest extends TestCase
         $this->assertSame('DIRECT', $q['filiera']['ads_txt']['gazzetta.local'][0]['relazione']);
     }
 
+    private function fakeClickHouse(): void
+    {
+        Http::fake(function ($request) {
+            if (! str_contains($request->url(), 'clickhouse:8123')) {
+                return Http::response('', 404);
+            }
+            $sql = $request->body();
+            $rows = match (true) {
+                str_contains($sql, 'GROUP BY campaign') => [
+                    ['campaign' => 'cmp-casco', 'impressions' => '190', 'clicks' => '8', 'billed_eur' => 0.4144, 'invalid_impressions' => '4', 'invalid_clicks' => '4', 'invalid_eur' => 0.008],
+                    ['campaign' => 'cmp-auto', 'impressions' => '10', 'clicks' => '0', 'billed_eur' => 0.0856, 'invalid_impressions' => '0', 'invalid_clicks' => '0', 'invalid_eur' => 0],
+                ],
+                str_contains($sql, 'GROUP BY user_id') => [['user_id' => 'u-farm-1', 'rule' => 'ctr_anomalo', 'events' => '8', 'invalid_eur' => 0.008]],
+                str_contains($sql, 'FROM lab.auctions') => [['n' => '3']],
+                default => null,
+            };
+
+            return $rows === null ? Http::response('query inattesa', 400) : Http::response(['data' => $rows]);
+        });
+    }
+
+    public function test_lente_qualita_sivt_dal_bus_via_clickhouse(): void
+    {
+        $this->fakeClickHouse();
+        $this->spoofAuction('ssp-a-1a2b3-000001', true);
+        $this->spoofAuction('ssp-a-1a2b3-000002', true);
+        $this->spoofAuction('ssp-a-1a2b3-000003', false);
+
+        $s = $this->actingAs($this->user())->getJson('/api/lenti?minutes=60')->assertOk()->json('qualita.sivt');
+
+        $this->assertTrue($s['disponibile']);
+        $this->assertSame(200, $s['impression']);
+        $this->assertSame(4, $s['impression_invalide']);
+        $this->assertSame(8, $s['clic']);
+        $this->assertSame(4, $s['clic_invalidi']);
+        $this->assertEqualsWithDelta(0.5, $s['speso_eur'], 1e-9);
+        $this->assertEqualsWithDelta(0.008, $s['invalido_eur'], 1e-9);
+        $this->assertEqualsWithDelta(1.6, $s['invalido_pct'], 1e-9);
+        $this->assertSame([['utente' => 'u-farm-1', 'regola' => 'ctr_anomalo', 'eventi' => 8, 'invalido_eur' => 0.008]], $s['utenti']);
+        $this->assertSame('cmp-casco', $s['campagne'][0]['campagna']);
+        $this->assertSame(4, $s['campagne'][0]['invalide']);
+        $this->assertSame(['aste_mysql' => 3, 'aste_clickhouse' => 3], $s['bus']);
+
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'clickhouse:8123')
+            && str_contains($r->url(), 'param_since=') && $r->hasHeader('Authorization'));
+    }
+
+    public function test_clickhouse_giu_lascia_la_sezione_sivt_vuota(): void
+    {
+        Http::fake(['*' => Http::response('giù', 502)]);
+
+        $s = $this->actingAs($this->user())->getJson('/api/lenti?minutes=60')->assertOk()->json('qualita.sivt');
+
+        $this->assertFalse($s['disponibile']);
+    }
+
     public function test_la_pagina_ha_le_tre_lenti(): void
     {
         $this->actingAs($this->user())->get('/')->assertOk()
             ->assertSee('role="tablist"', false)->assertSee('Editore')->assertSee('Investitore')->assertSee('Qualità e filiera')
-            ->assertSee('id="p-q"', false);
+            ->assertSee('id="p-q"', false)->assertSee('id="q-sivt"', false);
     }
 
     public function test_servizi_giu_danno_sezioni_vuote_non_errori(): void

@@ -13,7 +13,7 @@ const (
 )
 
 type served struct {
-	burl, ssp, dsp, campaign, slot string
+	burl, ssp, dsp, campaign, slot, user string
 	gross                          float64
 }
 

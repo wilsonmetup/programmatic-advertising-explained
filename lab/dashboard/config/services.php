@@ -40,6 +40,12 @@ return [
         'url' => env('TRADING_DESK_URL', 'http://trading-desk:8086'),
     ],
 
+    'clickhouse' => [
+        'url' => env('CLICKHOUSE_URL', 'http://clickhouse:8123'),
+        'user' => env('CLICKHOUSE_USER', 'lab'),
+        'password' => env('CLICKHOUSE_PASSWORD', ''),
+    ],
+
     'adserver' => [
         'url' => env('ADSERVER_URL', 'http://adserver:8082'),
     ],

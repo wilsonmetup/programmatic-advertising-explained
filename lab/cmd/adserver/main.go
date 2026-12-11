@@ -217,7 +217,7 @@ func main() {
 				if s.Status == mediation.StepWon {
 					d.SSP, d.DSP, d.Campagna, d.Deal, d.PrezzoCPM, d.NettoCPM, d.Annuncio =
 						a.SSP, a.DSP, a.Campagna, a.Deal, a.PrezzoCPM, a.NettoCPM, a.Annuncio
-					ev.served(tid, served{burl: a.BURL, ssp: a.SSP, dsp: a.DSP, campaign: a.Campagna, slot: d.Slot, gross: a.PrezzoCPM}, start)
+					ev.served(tid, served{burl: a.BURL, ssp: a.SSP, dsp: a.DSP, campaign: a.Campagna, slot: d.Slot, user: d.Utente, gross: a.PrezzoCPM}, start)
 				}
 			}
 			d.SSPs = append(d.SSPs, v)
@@ -252,7 +252,7 @@ func main() {
 		}
 		n, _ := counted.LoadOrStore(typ, new(atomic.Int64))
 		n.(*atomic.Int64).Add(1)
-		rec := ledger.Event{TID: tid, Type: typ, Measurable: q.Get("m") != "0", SSP: s.ssp, DSP: s.dsp,
+		rec := ledger.Event{TID: tid, Type: typ, UserID: s.user, Measurable: q.Get("m") != "0", SSP: s.ssp, DSP: s.dsp,
 			Campaign: s.campaign, Slot: s.slot, Gross: s.gross, At: now}
 		if book != nil {
 			book.RecordEvent(rec)

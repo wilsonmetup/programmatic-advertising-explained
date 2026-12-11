@@ -14,6 +14,10 @@ class Lenses
 
     private const STEP = ['won', 'lost', 'no_fill', 'late', 'error', 'not_asked'];
 
+    private const SINCE = "parseDateTime64BestEffort({since:String}, 3, 'UTC')";
+
+    public function __construct(private ClickHouse $clickhouse) {}
+
     public function all(CarbonInterface $from): array
     {
         $since = $from->copy()->utc()->format('Y-m-d H:i:s.v');
@@ -122,6 +126,47 @@ class Lenses
             'dsp' => $dsp,
             'rifiutate_totale' => $total,
             'filiera' => $first ? $this->get(config('services.dsp.urls')[$first].'/supply') : null,
+            'sivt' => $this->sivt($since),
+        ];
+    }
+
+    private function sivt(string $since): array
+    {
+        $p = ['since' => $since];
+        $campaigns = $this->clickhouse->rows('SELECT e.campaign AS campaign, countIf(e.type = \'imp\') AS impressions, countIf(e.type = \'click\') AS clicks,
+            sumIf(e.gross, e.type = \'imp\') / 1000 AS billed_eur, countIf(e.type = \'imp\' AND a.id != \'\') AS invalid_impressions,
+            countIf(e.type = \'click\' AND a.id != \'\') AS invalid_clicks, sumIf(e.gross, e.type = \'imp\' AND a.id != \'\') / 1000 AS invalid_eur
+            FROM lab.events AS e FINAL LEFT JOIN (SELECT id FROM lab.fraud_alerts FINAL) AS a ON a.id = concat(e.tid, \':\', e.type)
+            WHERE e.at >= '.self::SINCE.' AND e.campaign != \'\' GROUP BY campaign ORDER BY invalid_eur DESC, billed_eur DESC', $p);
+        $users = $this->clickhouse->rows('SELECT user_id, any(rule) AS rule, count() AS events, sumIf(gross, type = \'imp\') / 1000 AS invalid_eur
+            FROM lab.fraud_alerts FINAL WHERE event_at >= '.self::SINCE.' GROUP BY user_id ORDER BY events DESC LIMIT 20', $p);
+        $bus = $this->clickhouse->rows('SELECT count() AS n FROM lab.auctions WHERE at >= '.self::SINCE, $p);
+        if ($campaigns === null || $users === null || $bus === null) {
+            return ['disponibile' => false];
+        }
+
+        $sum = fn (string $k) => array_sum(array_map(fn ($r) => (float) $r[$k], $campaigns));
+        $billed = $sum('billed_eur');
+        $invalid = $sum('invalid_eur');
+
+        return [
+            'disponibile' => true,
+            'impression' => (int) $sum('impressions'),
+            'impression_invalide' => (int) $sum('invalid_impressions'),
+            'clic' => (int) $sum('clicks'),
+            'clic_invalidi' => (int) $sum('invalid_clicks'),
+            'speso_eur' => $billed,
+            'invalido_eur' => $invalid,
+            'invalido_pct' => $billed > 0 ? 100 * $invalid / $billed : 0.0,
+            'utenti' => array_map(fn ($r) => ['utente' => $r['user_id'], 'regola' => $r['rule'], 'eventi' => (int) $r['events'],
+                'invalido_eur' => (float) $r['invalid_eur']], $users),
+            'campagne' => array_map(fn ($r) => ['campagna' => $r['campaign'], 'impression' => (int) $r['impressions'],
+                'invalide' => (int) $r['invalid_impressions'], 'speso_eur' => (float) $r['billed_eur'],
+                'invalido_eur' => (float) $r['invalid_eur']], $campaigns),
+            'bus' => [
+                'aste_mysql' => DB::table('auctions')->where('created_at', '>=', $since)->count(),
+                'aste_clickhouse' => (int) ($bus[0]['n'] ?? 0),
+            ],
         ];
     }
 
