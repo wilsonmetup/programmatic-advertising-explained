@@ -74,6 +74,24 @@ docker compose up -d
 Anche il laboratorio usa la porta 80: per avviare uno dei due, ferma prima l'altro con `docker compose down`. Dettagli in
 [`web/README.md`](web/README.md).
 
+## Siti reali da osservare
+
+Tre editori italiani che vendono i loro spazi con le aste programmatic. Il loro `ads.txt` è pubblico e mostra chi è
+autorizzato a vendere: la stessa filiera del laboratorio, in grande.
+
+- [Corriere della Sera, ads.txt](https://www.corriere.it/ads.txt): all'11 dicembre 2026, 1189 righe di venditori autorizzati
+  (147 DIRECT, 1042 RESELLER), fra cui Google, Magnite (`rubiconproject.com`), PubMatic e Index Exchange. Sulla home
+  gira Prebid.js con offerte di Index Exchange e Magnite, più Google Ad Manager e Amazon TAM.
+- [la Repubblica, ads.txt](https://www.repubblica.it/ads.txt): all'11 dicembre 2026, 406 righe di venditori autorizzati
+  (117 DIRECT, 289 RESELLER), con Google, Magnite, PubMatic e Index Exchange fra i diretti.
+- [Il Sole 24 Ore, ads.txt](https://www.ilsole24ore.com/ads.txt): all'11 dicembre 2026, 169 righe di venditori autorizzati
+  (29 DIRECT, 140 RESELLER). Fra i diretti Google, Xandr (`appnexus.com`) e Criteo; Magnite, PubMatic e Index
+  Exchange solo come rivenditori. Il file dichiara `OWNERDOMAIN=next14.com`, il campo di ads.txt 1.1 con il dominio
+  dell'azienda proprietaria del sito.
+
+Per vedere l'asta dal vivo: apri il sito in Chrome, console (Cmd+Opt+J o F12), attendi qualche secondo e scrivi
+`pbjs.getBidResponses()`.
+
 ## Fonti
 
 - Osservatori Digital Innovation, Politecnico di Milano: [Programmatic Advertising: definizione](https://www.osservatori.net/blog/internet-media-advertising/programmatic-advertising-definizione/)
