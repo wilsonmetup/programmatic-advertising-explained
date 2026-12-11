@@ -1,4 +1,4 @@
-# Filiera del Programmatic Advertising su gazzetta.local: ad server dell'editore, tre SSP con il loro exchange, tre DSP che verificano la filiera, una SSP contraffatta; nginx unico ingresso.
+# Filiera del Programmatic Advertising su gazzetta.local: ad server dell'editore, tre SSP con il loro exchange, tre DSP che verificano la filiera, una SSP contraffatta; nginx unico ingresso; Redpanda come bus degli eventi.
 x-app: &app
   build: .
   image: programmatic-lab:latest
@@ -8,9 +8,11 @@ x-exchange-env: &exchange-env
   ADDR: ":8080"
   MAX_TMAX_MS: "120"
   LEDGER_DSN: "lab:${MYSQL_PASSWORD}@tcp(mysql:3306)/programmatic?parseTime=true&loc=UTC"
+  BUS_URL: http://redpanda:8082
 
 x-exchange-deps: &exchange-deps
   mysql: { condition: service_healthy }
+  redpanda-init: { condition: service_completed_successfully }
   dsp-alfa: { condition: service_healthy }
   dsp-beta: { condition: service_healthy }
   dsp-lenta: { condition: service_healthy }
@@ -46,6 +48,38 @@ services:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u lab -p\"$$MYSQL_PASSWORD\" --silent"]
       interval: 3s
       retries: 40
+
+  redpanda:
+    image: redpandadata/redpanda:v24.2.18
+    restart: unless-stopped
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=1G
+      - --reserve-memory=0M
+      - --kafka-addr=PLAINTEXT://0.0.0.0:9092
+      - --advertise-kafka-addr=PLAINTEXT://redpanda:9092
+    ports: ["127.0.0.1:9092:9092", "127.0.0.1:8088:8082", "127.0.0.1:9644:9644"]
+    volumes: ["redpanda-data:/var/lib/redpanda/data"]
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "health", "--exit-when-healthy"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redpanda-init:
+    image: redpandadata/redpanda:v24.2.18
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        for t in auction.events ad.decisions ad.events; do
+        rpk topic create "$$t" -X brokers=redpanda:9092 -p 3 -r 1 -c retention.ms=86400000;
+        rpk topic describe "$$t" -X brokers=redpanda:9092 > /dev/null || exit 1;
+        done
+    depends_on: { redpanda: { condition: service_healthy } }
 
   dmp:
     <<: *app
@@ -160,9 +194,11 @@ services:
       WATERFALL_ORDER: "${WATERFALL_ORDER:-ssp-a,ssp-b,ssp-c}"
       HB_TIMEOUT_MS: "${HB_TIMEOUT_MS:-160}"
       LEDGER_DSN: "lab:${MYSQL_PASSWORD}@tcp(mysql:3306)/programmatic?parseTime=true&loc=UTC"
+      BUS_URL: http://redpanda:8082
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/healthz"], interval: 2s, retries: 15 }
     ports: ["127.0.0.1:8082:8082"]
     depends_on:
+      redpanda-init: { condition: service_completed_successfully }
       ssp-a: { condition: service_healthy }
       ssp-b: { condition: service_healthy }
       ssp-c: { condition: service_healthy }
@@ -240,3 +276,4 @@ services:
 
 volumes:
   mysql-data:
+  redpanda-data:

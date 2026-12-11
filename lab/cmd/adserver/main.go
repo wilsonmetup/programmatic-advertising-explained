@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/auction"
+	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/bus"
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/httpx"
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/inventory"
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/ledger"
@@ -157,6 +158,11 @@ func main() {
 			log.Fatalf("[adserver] registro MySQL non configurabile: %v", err)
 		}
 	}
+	var stream *bus.Publisher
+	if url := httpx.Env("BUS_URL", ""); url != "" {
+		stream = bus.New(url)
+		log.Printf("[adserver] decisioni ed eventi pubblicati su Redpanda (%s, topic ad.decisions e ad.events)", url)
+	}
 	log.Printf("[adserver] SSP %v, cascata %v, header bidding entro %v, cascata entro %v", endpoints, order, hbTimeout, wfBudget)
 
 	mux := http.NewServeMux()
@@ -219,9 +225,11 @@ func main() {
 		lat := time.Since(start)
 		d.TotaleMs = httpx.Ms(lat)
 		m.record(d, lat)
+		rec := toLedger(d, start)
 		if book != nil {
-			book.RecordDecision(toLedger(d, start))
+			book.RecordDecision(rec)
 		}
+		stream.Publish("ad.decisions", rec.TID, rec)
 		w.Header().Set("Cache-Control", "no-store")
 		httpx.WriteJSON(w, http.StatusOK, d)
 	})
@@ -244,10 +252,12 @@ func main() {
 		}
 		n, _ := counted.LoadOrStore(typ, new(atomic.Int64))
 		n.(*atomic.Int64).Add(1)
+		rec := ledger.Event{TID: tid, Type: typ, Measurable: q.Get("m") != "0", SSP: s.ssp, DSP: s.dsp,
+			Campaign: s.campaign, Slot: s.slot, Gross: s.gross, At: now}
 		if book != nil {
-			book.RecordEvent(ledger.Event{TID: tid, Type: typ, Measurable: q.Get("m") != "0", SSP: s.ssp, DSP: s.dsp,
-				Campaign: s.campaign, Slot: s.slot, Gross: s.gross, At: now})
+			book.RecordEvent(rec)
 		}
+		stream.Publish("ad.events", tid, rec)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /stats", func(w http.ResponseWriter, _ *http.Request) {
@@ -267,6 +277,9 @@ func main() {
 		m.mu.Unlock()
 		if book != nil {
 			out["registro_mysql"] = map[string]int64{"scritte": book.Written.Load(), "scartate": book.Dropped.Load()}
+		}
+		if s := stream.Stats(); s != nil {
+			out["bus_redpanda"] = s
 		}
 		httpx.WriteJSON(w, http.StatusOK, out)
 	})

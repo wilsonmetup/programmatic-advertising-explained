@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/auction"
+	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/bus"
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/httpx"
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/ledger"
 	"github.com/wilsonmetup/programmatic-advertising-explained/lab/internal/openrtb"
@@ -111,6 +112,11 @@ func main() {
 		}
 		log.Printf("[%s] transazioni registrate su MySQL, a lotti e fuori dal percorso dell'asta", name)
 	}
+	var stream *bus.Publisher
+	if url := httpx.Env("BUS_URL", ""); url != "" {
+		stream = bus.New(url)
+		log.Printf("[%s] aste pubblicate su Redpanda (%s, topic auction.events), fuori dal percorso dell'asta", name, url)
+	}
 
 	seats := make([]string, 0, len(dsps))
 	for s := range dsps {
@@ -189,9 +195,11 @@ func main() {
 		}
 		m.record(lat, res.Sold, res.Winner.Seat, stats.LateSeats)
 
+		rec := toLedger(name, req, imp, res, outcomes, stats, lat, start)
 		if book != nil {
-			book.Record(toLedger(name, req, imp, res, outcomes, stats, lat, start))
+			book.Record(rec)
 		}
+		stream.Publish("auction.events", rec.RequestID, rec)
 		w.Header().Set("X-Auction-Ms", fmt.Sprintf("%.3f", httpx.Ms(lat)))
 		httpx.WriteJSON(w, http.StatusOK, resp)
 	})
@@ -206,6 +214,9 @@ func main() {
 		out["latenza_ms"] = map[string]float64{"p50": pct(lats, .50), "p95": pct(lats, .95), "p99": pct(lats, .99), "max": pct(lats, 1)}
 		if book != nil {
 			out["registro_mysql"] = map[string]int64{"scritte": book.Written.Load(), "scartate": book.Dropped.Load()}
+		}
+		if s := stream.Stats(); s != nil {
+			out["bus_redpanda"] = s
 		}
 		httpx.WriteJSON(w, http.StatusOK, out)
 	})

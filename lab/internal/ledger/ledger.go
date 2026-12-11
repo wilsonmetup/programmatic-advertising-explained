@@ -12,77 +12,77 @@ import (
 )
 
 type Bid struct {
-	DSP       string
-	Campaign  string
-	Price     float64
-	LatencyMs float64
-	Outcome   string
-	DealID    string
+	DSP       string  `json:"dsp"`
+	Campaign  string  `json:"campaign"`
+	Price     float64 `json:"price"`
+	LatencyMs float64 `json:"latency_ms"`
+	Outcome   string  `json:"outcome"`
+	DealID    string  `json:"deal_id"`
 }
 
 type Auction struct {
-	RequestID      string
-	TID            string
-	Exchange       string
-	Site           string
-	Slot           string
-	Size           string
-	UserID         string
-	Floor          float64
-	AuctionType    int
-	TMax           int
-	Sold           bool
-	WinnerDSP      string
-	WinnerCampaign string
-	DealID         string
-	ClearingPrice  float64
-	LatencyMs      float64
-	Asked          int
-	Answered       int
-	Late           int
-	At             time.Time
-	Bids           []Bid
+	RequestID      string    `json:"request_id"`
+	TID            string    `json:"tid"`
+	Exchange       string    `json:"exchange"`
+	Site           string    `json:"site"`
+	Slot           string    `json:"slot"`
+	Size           string    `json:"size"`
+	UserID         string    `json:"user_id"`
+	Floor          float64   `json:"floor"`
+	AuctionType    int       `json:"auction_type"`
+	TMax           int       `json:"t_max"`
+	Sold           bool      `json:"sold"`
+	WinnerDSP      string    `json:"winner_dsp"`
+	WinnerCampaign string    `json:"winner_campaign"`
+	DealID         string    `json:"deal_id"`
+	ClearingPrice  float64   `json:"clearing_price"`
+	LatencyMs      float64   `json:"latency_ms"`
+	Asked          int       `json:"asked"`
+	Answered       int       `json:"answered"`
+	Late           int       `json:"late"`
+	At             time.Time `json:"at"`
+	Bids           []Bid     `json:"bids"`
 }
 
 type SSPResult struct {
-	SSP       string
-	Status    string
-	Net       float64
-	Gross     float64
-	LatencyMs float64
+	SSP       string  `json:"ssp"`
+	Status    string  `json:"status"`
+	Net       float64 `json:"net"`
+	Gross     float64 `json:"gross"`
+	LatencyMs float64 `json:"latency_ms"`
 }
 
 type Decision struct {
-	TID            string
-	Mode           string
-	Site           string
-	Slot           string
-	Size           string
-	UserID         string
-	Consent        bool
-	Section        string
-	Sold           bool
-	WinnerSSP      string
-	WinnerDSP      string
-	WinnerCampaign string
-	DealID         string
-	NetPrice       float64
-	GrossPrice     float64
-	LatencyMs      float64
-	At             time.Time
-	SSPs           []SSPResult
+	TID            string      `json:"tid"`
+	Mode           string      `json:"mode"`
+	Site           string      `json:"site"`
+	Slot           string      `json:"slot"`
+	Size           string      `json:"size"`
+	UserID         string      `json:"user_id"`
+	Consent        bool        `json:"consent"`
+	Section        string      `json:"section"`
+	Sold           bool        `json:"sold"`
+	WinnerSSP      string      `json:"winner_ssp"`
+	WinnerDSP      string      `json:"winner_dsp"`
+	WinnerCampaign string      `json:"winner_campaign"`
+	DealID         string      `json:"deal_id"`
+	NetPrice       float64     `json:"net_price"`
+	GrossPrice     float64     `json:"gross_price"`
+	LatencyMs      float64     `json:"latency_ms"`
+	At             time.Time   `json:"at"`
+	SSPs           []SSPResult `json:"ss_ps"`
 }
 
 type Event struct {
-	TID        string
-	Type       string
-	Measurable bool
-	SSP        string
-	DSP        string
-	Campaign   string
-	Slot       string
-	Gross      float64
-	At         time.Time
+	TID        string    `json:"tid"`
+	Type       string    `json:"type"`
+	Measurable bool      `json:"measurable"`
+	SSP        string    `json:"ssp"`
+	DSP        string    `json:"dsp"`
+	Campaign   string    `json:"campaign"`
+	Slot       string    `json:"slot"`
+	Gross      float64   `json:"gross"`
+	At         time.Time `json:"at"`
 }
 
 type Writer struct {
