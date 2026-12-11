@@ -59,7 +59,8 @@ class LensesTest extends TestCase
             '*/report' => Http::response([['campagna' => 'cmp-x', 'dsp' => 'alfa', 'impression_vinte' => 2, 'speso_eur' => 0.008,
                 'conversioni' => 1, 'ricavi_eur' => 60, 'atteso_eur' => 0.01, 'pacing' => 'even', 'ritmo' => 'underpacing']]),
             '*adserver:8082/stats' => Http::response(['givt_filtrate' => 13]),
-            '*dsp-alfa:8090/stats' => Http::response(['richieste' => 100, 'rifiutate' => ['spo' => 30, 'non_autorizzato' => 5], 'verifica_filiera' => true, 'spo' => true]),
+            '*dsp-alfa:8090/stats' => Http::response(['richieste' => 100, 'rifiutate' => ['spo' => 30, 'non_autorizzato' => 5], 'verifica_filiera' => true, 'spo' => true,
+                'duplicazione' => ['richieste' => 100, 'opportunita' => 35, 'variazioni' => 65, 'repliche' => 0]]),
             '*dsp-beta:8090/stats' => Http::response(['richieste' => 60, 'rifiutate' => ['non_autorizzato' => 5], 'verifica_filiera' => true, 'spo' => true]),
             '*dsp-lenta:8090/stats' => Http::response(['richieste' => 60, 'rifiutate' => ['spo' => 30, 'givt' => 1], 'verifica_filiera' => true, 'spo' => true]),
             '*dsp-alfa:8090/supply' => Http::response(['ads_txt' => ['gazzetta.local' => [['dominio' => 'ssp-a.example', 'account' => 'pub-gz-a', 'relazione' => 'DIRECT']]],
@@ -129,6 +130,7 @@ class LensesTest extends TestCase
         $this->assertSame(['tentate' => 2, 'vendute' => 1], $q['contraffatte']);
         $this->assertSame(100, $q['dsp']['alfa']['richieste']);
         $this->assertSame(30, $q['dsp']['alfa']['rifiutate']['spo']);
+        $this->assertSame(35, $q['dsp']['alfa']['duplicazione']['opportunita']);
         $this->assertSame(['spo' => 60, 'non_autorizzato' => 10, 'givt' => 1], $q['rifiutate_totale']);
         $this->assertSame('DIRECT', $q['filiera']['ads_txt']['gazzetta.local'][0]['relazione']);
     }

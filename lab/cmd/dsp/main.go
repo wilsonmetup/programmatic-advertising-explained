@@ -61,6 +61,7 @@ type dsp struct {
 	wins       atomic.Int64
 	billed     atomic.Int64
 	freq       *frequency
+	dups       *duplicates
 
 	supply   *supply.Cache
 	check    bool
@@ -110,6 +111,7 @@ func (d *dsp) bid(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.requests.Add(1)
+	d.dups.observe(req.TID(), req.LastSeller(), time.Now())
 	if d.latency > 0 {
 		time.Sleep(d.latency)
 	}
@@ -220,6 +222,7 @@ func main() {
 		latency:   time.Duration(httpx.EnvInt("LATENCY_MS", 0)) * time.Millisecond,
 		dmpBudget: time.Duration(httpx.EnvInt("DMP_TIMEOUT_MS", 15)) * time.Millisecond,
 		freq:      newFrequency(),
+		dups:      newDuplicates(time.Minute),
 		supply:    supply.NewCache(urls("ADS_TXT_URLS"), urls("SELLERS_URLS")),
 		check:     httpx.Env("SUPPLY_CHECK", "1") == "1",
 		spo:       httpx.Env("SPO", "1") == "1",
@@ -244,7 +247,7 @@ func main() {
 		})
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
 			"richieste": d.requests.Load(), "rifiutate": rejected, "verifica_filiera": d.check, "spo": d.spo,
-			"aste_interne_vinte": d.wins.Load(), "impression_fatturate": d.billed.Load(),
+			"aste_interne_vinte": d.wins.Load(), "impression_fatturate": d.billed.Load(), "duplicazione": d.dups.stats(),
 		})
 	})
 	mux.HandleFunc("GET /supply", func(w http.ResponseWriter, _ *http.Request) {

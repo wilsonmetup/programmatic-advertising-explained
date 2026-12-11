@@ -45,7 +45,7 @@
     </div>
     <p class="muted" style="font-size:12px">Il servizio antifrode legge <code>ad.events</code> da Redpanda come consumer group e pubblica gli allarmi su <code>fraud.alerts</code>; ClickHouse consuma entrambi i topic. Regole: almeno 10 clic in un minuto, oppure CTR ≥ 50% su almeno 5 impression in dieci minuti. Le impression segnalate sono già fatturate: nella realtà diventano un rimborso.</p></section>
   <section class="card scroll"><h2>Verifica di filiera per DSP</h2>
-    <table><thead><tr><th>DSP</th><th>verifica</th><th>SPO</th><th class="n">richieste</th><th class="n">non autorizzate</th><th class="n">nodo non verificabile</th><th class="n">SPO</th><th class="n">bot</th><th class="n">altro</th></tr></thead><tbody id="q-dsp"></tbody></table></section>
+    <table><thead><tr><th>DSP</th><th>verifica</th><th>SPO</th><th class="n">richieste</th><th class="n">non autorizzate</th><th class="n">nodo non verificabile</th><th class="n">SPO</th><th class="n">bot</th><th class="n">altro</th><th class="n">richieste per opportunità</th><th class="n">repliche</th></tr></thead><tbody id="q-dsp"></tbody></table></section>
 </main>
 
 @push('script')
@@ -133,10 +133,12 @@ function quality(q) {
     + '<p class="muted" style="font-size:12px">Somma sulle DSP dall\'ultimo riavvio. I bot dichiarati non arrivano alle DSP: li ferma prima l\'ad server.</p>';
   const ds = Object.entries(q.dsp);
   $('q-dsp').innerHTML = ds.length ? ds.map(([n, s]) => { const r = s.rifiutate || {}; const other = Object.entries(r).filter(([k]) => !WHY.some(([w]) => w === k)).reduce((a, [, v]) => a + v, 0);
-    return `<tr><td><i class="dot" style="background:${DSPC[n] || 'var(--ink2)'}"></i>${esc(n)}</td><td>${s.verifica_filiera ? '<span class="badge ok">✓ attiva</span>' : '<span class="badge ko">✕ spenta</span>'}</td><td>${s.spo ? '✓ attiva' : 'spenta'}</td><td class="n">${int(s.richieste || 0)}</td><td class="n">${int(r.non_autorizzato || 0)}</td><td class="n">${int(r.nodo_non_verificabile || 0)}</td><td class="n">${int(r.spo || 0)}</td><td class="n">${int(r.givt || 0)}</td><td class="n">${int(other)}</td></tr>`; }).join('')
-    : '<tr><td colspan="9" class="muted">Nessuna DSP raggiungibile.</td></tr>';
+    return `<tr><td><i class="dot" style="background:${DSPC[n] || 'var(--ink2)'}"></i>${esc(n)}</td><td>${s.verifica_filiera ? '<span class="badge ok">✓ attiva</span>' : '<span class="badge ko">✕ spenta</span>'}</td><td>${s.spo ? '✓ attiva' : 'spenta'}</td><td class="n">${int(s.richieste || 0)}</td><td class="n">${int(r.non_autorizzato || 0)}</td><td class="n">${int(r.nodo_non_verificabile || 0)}</td><td class="n">${int(r.spo || 0)}</td><td class="n">${int(r.givt || 0)}</td><td class="n">${int(other)}</td>${dup(s.duplicazione)}</tr>`; }).join('')
+    : '<tr><td colspan="11" class="muted">Nessuna DSP raggiungibile.</td></tr>';
   sivt(q.sivt || {});
 }
+
+const dup = x => x && x.opportunita ? `<td class="n" data-tip="${int(x.richieste)} richieste per ${int(x.opportunita)} opportunità (source.tid): ${int(x.variazioni)} dallo stesso tid per un altro percorso">${fmt(x.richieste / x.opportunita, 1)}</td><td class="n">${int(x.repliche)}</td>` : '<td class="n">—</td><td class="n">—</td>';
 
 function sivt(s) {
   if (!s.disponibile) {
