@@ -49,6 +49,11 @@ Il registro delle transazioni su MySQL resta **fuori** da questo percorso: l'exc
 memoria e un'altra goroutine la scrive a lotti. Una scrittura su database dentro l'asta costerebbe millisecondi a
 ogni impression.
 
+Lo stesso schema vale per il **bus degli eventi**: exchange e ad server pubblicano aste, decisioni ed eventi su
+**Redpanda** (compatibile Kafka) tramite il suo HTTP proxy, con una coda in memoria e lotti per topic. Se il broker è
+giù l'asta non rallenta: i lotti falliti si contano come scartati. Nel laboratorio, con Redpanda spento, la latenza
+mediana è rimasta la stessa e MySQL ha registrato tutte le aste ([esperimento 9](../lab/README.md#9-il-bus-degli-eventi)).
+
 ---
 
 Indietro: [7. Mobile, formati e futuro](07-mobile-formati-futuro.md) · [Indice](../README.md) · Avanti: [9. Campagna e misurazione](09-dalla-campagna-alla-misurazione.md)

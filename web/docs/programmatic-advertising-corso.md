@@ -842,7 +842,7 @@ Scenario: 10.000 aste/s × 5 DSP = 50.000 chiamate DSP/s. Durata media 50 ms: ci
 
 ### 8.6 Ledger asincrono
 
-Il registro MySQL è fuori dal percorso critico: coda in memoria da 20.000 aste, scrittura a lotti di 200 o ogni 250 ms, fino a 5 tentativi. Se la coda è piena il record viene scartato e contato. Protegge la latenza, ma può perdere transazioni: in produzione serve persistenza e riconciliazione affidabile.
+Il registro MySQL è fuori dal percorso critico: coda in memoria da 20.000 aste, scrittura a lotti di 200 o ogni 250 ms, fino a 5 tentativi. Se la coda è piena il record viene scartato e contato. Protegge la latenza, ma può perdere transazioni: in produzione serve persistenza e riconciliazione affidabile. Lo stesso schema porta aste, decisioni ed eventi su Redpanda, il bus degli eventi del lab (sezione 9.9).
 
 Exchange → Risposta SSP  
 Exchange → Coda → Writer → MySQL
@@ -912,7 +912,7 @@ Prima dell’avvio configura .env: MYSQL\_PASSWORD, MYSQL\_ROOT\_PASSWORD, APP\_
 ::1 programmaticadvertising.dashboard.local
 ```
 
-Apri i due domini HTTP. Porte locali: ad server 8082, exchange-a 8080, exchange-b 8083, exchange-c 8084, ssp-a 8081 (ssp-b, ssp-c e la contraffatta ssp-x solo nella rete Docker), DMP 8085, Trading Desk 8086, MySQL 3307. Se cambi password MySQL dopo la creazione del volume, aggiorna anche l’account nel DB; non cancellare il volume se vuoi conservare dati.
+Apri i due domini HTTP. Porte locali: ad server 8082, exchange-a 8080, exchange-b 8083, exchange-c 8084, ssp-a 8081 (ssp-b, ssp-c e la contraffatta ssp-x solo nella rete Docker), DMP 8085, Trading Desk 8086, MySQL 3307, Redpanda 9092 (Kafka) e 8088 (HTTP proxy). Se cambi password MySQL dopo la creazione del volume, aggiorna anche l’account nel DB; non cancellare il volume se vuoi conservare dati.
 
 ### 9.2 Percorso di una richiesta
 
@@ -1035,7 +1035,7 @@ I test verificano First/Second Price, unico offerente, floor, parità, timeout, 
 
 ### 9.7 Mappa dei file e limiti di produzione
 
-Leggi `lab/cmd/ssp/main.go` (inventory), `cmd/adexchange/main.go` (orchestrazione), `internal/auction/auction.go` (regole), `cmd/dsp/main.go` (prezzo), `cmd/dmp/main.go` (segmenti), `cmd/tradingdesk/main.go` (campagne), `internal/ledger/ledger.go` (persistenza), `internal/httpx/httpx.go` (HTTP), `internal/openrtb/openrtb.go` (tipi), `gazzetta/components/AdSlot.tsx` (rendering), `dashboard/app/Support/MarketStats.php` (KPI), `cmd/adserver/main.go` (header bidding ed eventi), `internal/mediation/mediation.go` (header bidding e waterfall), `internal/supply/supply.go` (ads.txt, sellers.json, schain, GIVT, SPO), `cmd/publisher/` (simulatore), `dashboard/app/Support/Lenses.php` (schede Editore, Investitore, Qualità).
+Leggi `lab/cmd/ssp/main.go` (inventory), `cmd/adexchange/main.go` (orchestrazione), `internal/auction/auction.go` (regole), `cmd/dsp/main.go` (prezzo), `cmd/dmp/main.go` (segmenti), `cmd/tradingdesk/main.go` (campagne), `internal/ledger/ledger.go` (persistenza), `internal/bus/bus.go` (eventi su Redpanda), `internal/httpx/httpx.go` (HTTP), `internal/openrtb/openrtb.go` (tipi), `gazzetta/components/AdSlot.tsx` (rendering), `dashboard/app/Support/MarketStats.php` (KPI), `cmd/adserver/main.go` (header bidding ed eventi), `internal/mediation/mediation.go` (header bidding e waterfall), `internal/supply/supply.go` (ads.txt, sellers.json, schain, GIVT, SPO), `cmd/publisher/` (simulatore), `dashboard/app/Support/Lenses.php` (schede Editore, Investitore, Qualità).
 
 Il lab implementa header bidding server-side con tre SSP, PMP e preferred deal, CMP con consenso, cookie sync parziale, frequency cap, pacing even, eventi win/impression/viewable/clic con billing notice, pixel di visita e acquisto, ads.txt/sellers.json/schain, filtro GIVT, SPO e brand suitability. Restano semplificazioni volute: consenso come stringa didattica (non TCF), viewability misurata solo nel browser del lab e simulata dal simulatore, GIVT con un elenco di parole (nessun SIVT), file di filiera senza firme, nessun ML, budget e profili in memoria, possibile perdita di record. Per produzione: budget atomico distribuito, eventi persistenti e idempotenti, privacy, autenticazione, precisione monetaria, timeout rigorosi (time.Sleep non coopera con cancellazione), misurazione e osservabilità. Estendere progressivamente questi componenti costituisce un ottimo esercizio.
 
@@ -1072,6 +1072,22 @@ Scenario: Il simulatore manda il 5% delle richieste a ssp-x, che nel suo sellers
 L’autorizzazione la dà l’editore in ads.txt: sellers.json dice chi è il venditore secondo il sistema che lo pubblica, non se l’editore lo ha autorizzato. ssp-x non compare in gazzetta.local/ads.txt e la DSP rifiuta con «non_autorizzato».
 
 </details>
+
+### 9.9 Il bus degli eventi: Redpanda
+
+Accanto al registro MySQL gli eventi passano su **Redpanda**, un broker compatibile con Kafka. Gli exchange pubblicano ogni asta sul topic `auction.events`; l’ad server ogni decisione su `ad.decisions` e impression, viewable e clic su `ad.events`. Un topic è un log diviso in partizioni: ogni messaggio ha un offset e ogni consumatore (fatturazione, antifrode, report) legge dal punto che sceglie, senza toccare il database dell’exchange.
+
+Il codice è in `internal/bus/bus.go`: coda in memoria, lotti per topic di 200 messaggi o 250 ms, inviati all’HTTP proxy con `POST /topics/<topic>`. La chiave è l’id dell’opportunità, così i messaggi di una stessa opportunità finiscono nella stessa partizione e restano in ordine. Se il broker è giù, dopo tre tentativi il lotto si scarta e si conta in `/stats` → `bus_redpanda`: l’asta non aspetta mai.
+
+```bash
+docker compose exec redpanda rpk topic list
+docker compose exec redpanda rpk topic consume ad.events -o start -n 3
+docker compose exec redpanda rpk topic describe auction.events -p
+docker compose stop redpanda     # controprova: le aste continuano
+docker compose start redpanda
+```
+
+Misura dell’11 dicembre 2026, 200 richieste del simulatore: 583 aste = 583 messaggi su `auction.events` = 583 righe in `auctions`; con Redpanda spento la latenza mediana non cambia e MySQL registra tutte le aste.
 
 ### Verifica della lezione 9
 

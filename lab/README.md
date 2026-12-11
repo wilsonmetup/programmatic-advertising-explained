@@ -4,8 +4,9 @@ Un quotidiano sportivo locale, **Gazzetta Locale** (`http://gazzetta.local`, Nex
 in tempo reale. Ogni volta che una pagina si apre, ogni slot va all'asta: l'**ad server** dell'editore fa header
 bidding fra tre SSP, ognuna con il suo Ad Exchange; tre DSP, DMP e Trading Desk comprano. Sono servizi Go in container
 separati e si parlano con un sottoinsieme di **OpenRTB**. Le transazioni finiscono in
-**MySQL** e si guardano nella **dashboard** Laravel (`http://programmaticadvertising.dashboard.local`). **nginx** è
-l'unico ingresso HTTP.
+**MySQL** e si guardano nella **dashboard** Laravel (`http://programmaticadvertising.dashboard.local`); le stesse
+aste, decisioni ed eventi passano anche su **Redpanda**, il bus degli eventi compatibile Kafka. **nginx** è l'unico
+ingresso HTTP.
 
 ```mermaid
 flowchart LR
@@ -28,6 +29,7 @@ flowchart LR
     A & BE & L -->|campagne, spesa| TD
     A & BE & L -.->|ads.txt e sellers.json,<br/>ogni 30 s| GZ & SA & XA
     AS & XA & XB & XC -.->|registro a lotti| MY[(MySQL)]
+    AS & XA & XB & XC -.->|eventi a lotti,<br/>HTTP proxy| RP[(Redpanda<br/>auction.events<br/>ad.decisions, ad.events)]
     DB --> MY
 ```
 
@@ -126,6 +128,7 @@ riavvio.
 | **Ad Exchange** | [`cmd/adexchange`](cmd/adexchange/main.go) + [`internal/auction`](internal/auction/auction.go) | Tre istanze. Gira la richiesta **in parallelo** alle sue DSP, taglia a `tmax − 10 ms`, risolve prima i deal poi l'open market, applica secondo o primo prezzo, aggiunge il suo nodo alla `schain`. |
 | **Filiera** | [`internal/supply`](internal/supply/supply.go) | ads.txt, sellers.json e schain, bot dichiarati (GIVT), SPO; cache dei file pubblici ricaricata fuori dall'asta. |
 | **Registro** | [`internal/ledger`](internal/ledger/ledger.go) | Coda in memoria e scritture **a lotti** su MySQL (200 aste o 250 ms), fuori dal percorso dell'asta. Se MySQL rallenta l'asta non aspetta: i record in eccesso si scartano e si contano (`/stats` → `registro_mysql`). |
+| **Bus degli eventi** | [`internal/bus`](internal/bus/bus.go) + Redpanda | Gli exchange pubblicano ogni asta su `auction.events`, l'ad server ogni decisione su `ad.decisions` e impression, viewable e clic su `ad.events`. Stesso schema del registro: coda in memoria, lotti per topic (200 messaggi o 250 ms) inviati all'**HTTP proxy** di Redpanda, chiave = id dell'opportunità. Se Redpanda è giù l'asta non aspetta: dopo tre tentativi il lotto si scarta e si conta (`/stats` → `bus_redpanda`). |
 | **DSP** | [`cmd/dsp`](cmd/dsp/main.go) | Tre istanze (`alfa`, `beta`, `lenta`). Verifica la filiera, segmenti dalla DMP entro 15 ms solo col consenso, campagne dal Trading Desk, deal, frequency cap, pacing, sezioni escluse, bid shading −15% al primo prezzo; spende alla billing notice. |
 | **DMP** | [`cmd/dmp`](cmd/dmp/main.go) | Normalizza eventi first e third party in segmenti (`tifoso-calcio`, `appassionato-motori`, `runner`, `geo-milano`…). Riceve gli eventi dal sito via nginx. |
 | **Trading Desk** | [`cmd/tradingdesk`](cmd/tradingdesk/main.go) | Otto campagne di investitori immaginari (maglie, scarpe, auto, caschi, smartphone, bibita, racchette, banca), con target, CPM, budget, deal, cap, pacing e sezioni escluse; riceve i pixel di visita e acquisto e calcola CPA e ROAS. |
@@ -220,6 +223,40 @@ rivenditore: qui ssp-c perdeva comunque la finale, quindi il ricavo dell'editore
 Veloce esclude la sezione motori; con u-007 su motori, quando cmp-auto arriva al cap alfa non offre invece di passare a
 cmp-scarpe.
 
+### 9. Il bus degli eventi
+
+Redpanda parla il protocollo di Kafka: un **topic** è un log diviso in partizioni, ogni messaggio ha una posizione
+(offset) e chi legge decide da dove ripartire. Lo stesso flusso che finisce in MySQL qui resta disponibile a chiunque
+voglia consumarlo (fatturazione, antifrode, report) senza toccare il database dell'exchange.
+
+```bash
+docker compose exec redpanda rpk topic list
+docker compose exec redpanda rpk topic consume ad.events -o start -n 3     # i primi tre eventi
+docker compose exec redpanda rpk topic consume auction.events              # in diretta, Ctrl+C per uscire
+docker compose exec redpanda rpk topic describe auction.events -p          # offset per partizione
+curl -s localhost:8080/stats | python3 -m json.tool | grep -A2 bus_redpanda
+```
+
+Riconciliazione del 11 dicembre 2026 (200 richieste del simulatore): 583 aste dei tre exchange = 583 messaggi su
+`auction.events` = 583 righe nuove in `auctions`; 191 decisioni e 254 eventi (162 impression, 87 viewable, 5 clic)
+uguali fra `/stats`, topic e MySQL, zero scartati.
+
+Controprova, Redpanda spento:
+
+```bash
+docker compose stop redpanda
+REQUESTS=60 docker compose --profile simulazione run --rm --no-deps publisher
+curl -s localhost:8080/stats | python3 -m json.tool | grep -A2 -E 'bus_redpanda|registro_mysql'
+docker compose start redpanda
+```
+
+Le aste continuano con la stessa latenza (p50 90,6 ms prima e durante) e MySQL le registra tutte; il bus conta come
+scartati i lotti falliti dopo tre tentativi (35 su 59 nella misura), e i successivi ripartono da soli quando il broker
+torna. Pubblicati + scartati = aste.
+
+La chiave del messaggio (`tid` o `request_id`) manda tutti i messaggi di un'opportunità sulla stessa partizione, quindi
+nello stesso ordine in cui sono stati scritti.
+
 ## Porte
 
 | Servizio | Indirizzo |
@@ -229,6 +266,11 @@ cmp-scarpe.
 | ssp-a / exchange-a, -b, -c | `127.0.0.1:8081` / `127.0.0.1:8080`, `:8083`, `:8084` (`/stats`, `/sellers.json`) |
 | DMP / Trading Desk | `127.0.0.1:8085` / `127.0.0.1:8086` |
 | MySQL | `127.0.0.1:3307`, database `programmatic`, utente `lab` |
+| Redpanda | Kafka `127.0.0.1:9092`, HTTP proxy `127.0.0.1:8088` (nella rete dei container `redpanda:8082`), admin `127.0.0.1:9644` |
+
+Redpanda annuncia il broker come `redpanda:9092`, il nome nella rete dei container: un client Kafka sull'host
+contatta la 9092, riceve quel nome e non lo risolve. Dall'host si passa da `docker compose exec redpanda rpk …` o
+dall'HTTP proxy sulla 8088. Il proxy non è sulla 8082 dell'host perché quella è dell'ad server.
 
 ## Test
 
@@ -245,7 +287,8 @@ I test Go girano anche a ogni `docker compose build`.
 didattica (`lab-tcf-v1:1|0`), non una TC string TCF; viewability misurata nel browser del lab e simulata dal
 simulatore; GIVT con un elenco di parole nel user agent (nessun SIVT); ads.txt e sellers.json senza firme né
 certificazioni; campagne, budget, frequency cap e spesa del Trading Desk tenuti in memoria e riallineati ogni secondo
-(una DSP può sforare di poche impression). I risultati simulati non dimostrano conformità OpenRTB completa né
+(una DSP può sforare di poche impression); Redpanda con un solo broker, replica 1, `--mode=dev-container`, un core
+e 1 GB (senza `--memory` Seastar si dimensiona sulla RAM dell'host, non del container), topic tenuti 24 ore. I risultati simulati non dimostrano conformità OpenRTB completa né
 performance commerciali. Vedi [dal bid alla conversione](../docs/09-dalla-campagna-alla-misurazione.md) e
 [controlli di filiera](../docs/10-supply-chain-e-qualita.md).
 

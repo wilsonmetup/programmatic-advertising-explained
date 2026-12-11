@@ -26,6 +26,9 @@ Le pagine e i rami GitHub possono cambiare: per un'integrazione fissare release,
   Prebid raccoglie offerte prima della chiamata all'ad server, che prende la decisione finale.
 - [VAST](https://iabtechlab.com/standards/vast/): VAST 4.3 (dicembre 2022), con addendum CTV 2024 (luglio 2024)
   nel catalogo consultato. Versione, wrapper, codec e supporto del player vanno verificati insieme.
+- [Redpanda HTTP Proxy](https://docs.redpanda.com/current/develop/http-proxy/): `POST /topics/<topic>` con
+  `Content-Type: application/vnd.kafka.json.v2+json`, risposta con gli offset per partizione; è la strada usata dal
+  laboratorio per pubblicare gli eventi senza un client Kafka.
 - [Open Measurement](https://iabtechlab.com/standards/open-measurement-sdk/): partire dal progetto e dalla
   documentazione della specifica integrazione; disponibilità e certificazione dipendono da ambiente e versione.
 

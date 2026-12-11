@@ -38,6 +38,8 @@ La cartella [`lab/`](lab/README.md) contiene una filiera programmatic in miniatu
 - **SSP, Ad Exchange, tre DSP, DMP e Trading Desk** in Go, uno per container, che si parlano in OpenRTB;
 - **`http://programmaticadvertising.dashboard.local`** (Laravel): vendite, acquisti e transazioni da MySQL, con la
   radiografia di ogni singola asta;
+- **Redpanda**, compatibile Kafka, come bus degli eventi: aste, decisioni dell'ad server, impression, viewable e
+  clic pubblicati su tre topic, fuori dal percorso dell'asta;
 - **nginx** come unico ingresso, tutto avviato con Docker Compose.
 
 ```bash

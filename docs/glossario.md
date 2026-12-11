@@ -53,6 +53,7 @@
 | **Frequency cap** | Limite di esposizioni per identificativo e finestra; non necessariamente per persona cross-device. |
 | **GPP / TCF** | Protocolli/framework per segnali privacy, non garanzie di conformità. |
 | **Incrementalità** | Risultato aggiuntivo causato dalla campagna rispetto a un controfattuale. |
+| **Kafka / Redpanda** | Broker di eventi: i messaggi si accodano in **topic** divisi in partizioni e restano leggibili da più consumatori, ognuno dalla sua posizione (offset). Redpanda parla il protocollo di Kafka. |
 | **IVT** | Invalid Traffic: traffico non valido per la misura, anche non fraudolento. |
 | **ROAS** | Ricavi attribuiti / spesa pubblicitaria; non misura il profitto o la causalità. |
 | **schain** | SupplyChain object: nodi del percorso di vendita dichiarato nella richiesta. |
